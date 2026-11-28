@@ -10,6 +10,10 @@ void *sqlite3_ffi_btree(sqlite3 *db, int iDb) {
     return db->aDb[iDb].pBt;
 }
 
+void sqlite3_ffi_keyinfo_unref(KeyInfo *ki) {
+    sqlite3KeyInfoUnref(ki);
+}
+
 KeyInfo *sqlite3_ffi_keyinfo_desc(sqlite3 *db, int nField) {
     KeyInfo *k = sqlite3KeyInfoAlloc(db, nField, 0);
     if (k == 0) return 0;
@@ -46,16 +50,17 @@ void sqlite3_ffi_cursor_free(BtCursor *cur) {
 
 int sqlite3_ffi_table_last(BtCursor *cur) {
     int res = 0;
-    return sqlite3BtreeLast(cur, &res) == SQLITE_OK ? res : -1;
+    if (sqlite3BtreeLast(cur, &res) != SQLITE_OK) return -1;
+    return res == 0 ? 1 : 0; /* 1 = on a row (handler's Moved convention) */
 }
 
 int sqlite3_ffi_table_prev(BtCursor *cur) {
     int res = 0;
-    return sqlite3BtreePrevious(cur, 0) == SQLITE_OK ? res : -1;
+    if (sqlite3BtreePrevious(cur, 0) != SQLITE_OK) return -1;
+    return res == 0 ? 1 : 0;
 }
 
 i64 sqlite3_ffi_table_rowid(BtCursor *cur) {
-    /* 3.54: sqlite3BtreeIntegerKey returns the rowid directly */
     return sqlite3BtreeIntegerKey(cur);
 }
 
@@ -77,12 +82,14 @@ int sqlite3_ffi_table_moveto(BtCursor *cur, i64 rowid) {
 
 int sqlite3_ffi_index_first(BtCursor *cur) {
     int res = 0;
-    return sqlite3BtreeFirst(cur, &res) == SQLITE_OK ? res : -1;
+    if (sqlite3BtreeFirst(cur, &res) != SQLITE_OK) return -1;
+    return res == 0 ? 1 : 0;
 }
 
 int sqlite3_ffi_index_next(BtCursor *cur) {
     int res = 0;
-    return sqlite3BtreeNext(cur, 0) == SQLITE_OK ? res : -1;
+    if (sqlite3BtreeNext(cur, 0) != SQLITE_OK) return -1;
+    return res == 0 ? 1 : 0;
 }
 
 int sqlite3_ffi_index_eof(BtCursor *cur) {
@@ -100,7 +107,7 @@ int sqlite3_ffi_index_moveto_i64(BtCursor *cur, KeyInfo *ki, i64 key) {
     sqlite3VdbeMemSetInt64(&mem, key);
     u.pKeyInfo = ki;
     u.aMem = &mem;
-    u.u.i = key;    /* vdbeRecordCompareInt's cached integer (union member) */
+    u.u.i = key;
     u.n = 8;
     u.nField = 1;
     u.default_rc = -1;

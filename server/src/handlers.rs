@@ -168,6 +168,19 @@ pub fn reader_username(store: &Store, user_id: i64) -> Result<Option<Vec<u8>>, R
 /// views into the mmap and resolving authors/counts per row. No PostFull
 /// intermediates. JOIN semantics preserved (posts without users drop).
 pub fn reader_feed_emit(store: &Store, max: usize, out: &mut Vec<u8>) -> Result<(), ReaderError> {
+    // rule-2-compliant path first: SQLite's own B-tree API (the shim).
+    // A shim fault falls through to the mmap reader, then bundled (R7).
+    if let Some(shim) = &store.shim {
+        // rule 2 (ruling 2026-11-28): reads go through SQLite's own
+        // B-tree API — the mmap reader is off the path entirely. A shim
+        // fault yields Err, which the caller's bundled-SQLite fallback
+        // (rule-2-legal: it IS SQLite) serves.
+        if crate::shim_reader::feed_emit(&mut shim.borrow_mut(), max, out).is_ok() {
+            return Ok(());
+        }
+        out.clear();
+        return Err(ReaderError::OutOfRange);
+    }
     let r = store.reader().ok_or(ReaderError::OutOfRange)?;
     let roots = &store.roots;
     out.reserve(4096);
@@ -297,6 +310,16 @@ pub fn reader_post_get_emit(
     id: i64,
     out: &mut Vec<u8>,
 ) -> Result<bool, ReaderError> {
+    // shim first (rule 2 path); mmap reader as the fallback
+    if let Some(shim) = &store.shim {
+        let mut buf = Vec::with_capacity(2048);
+        if let Ok(found) = crate::shim_reader::post_get_emit(&mut shim.borrow_mut(), id, &mut buf) {
+            out.extend_from_slice(&buf);
+            return Ok(found);
+        }
+        out.clear();
+        return Err(ReaderError::OutOfRange);
+    }
     let r = store.reader().ok_or(ReaderError::OutOfRange)?;
     let mut cur = Cursor::table(r, store.roots.posts)?;
     if cur.table_seek(id)? != TableSeek::Found {
