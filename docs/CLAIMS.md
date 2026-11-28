@@ -137,3 +137,24 @@ diagnostic-grade), post CL-001a/b/c/d:
 The syscall wall is demolished; remaining latency under this noisy
 run is box noise, not syscalls. Next lever (if arjay's box still
 shows a gap): multishot recv + buffer rings, ADR 0005 scheduler.
+
+## RULING (2026-11-28, arjay benchmark agent): pure-Rust reader VOID for the benchmark
+
+Rule 2 (2026-10-31): the database has to be the SQLite library — an
+entry's own engine for SQLite's file format is not allowed. Our
+crates/sqlite-btree mmap reader is off the benchmark read path.
+ALLOWED: reading through SQLite's own B-tree/cursor API
+(sqlite3BtreeFirst/Next/TableMoveto/IndexMoveto/Payload) on the
+UNMODIFIED amalgamation. csrc/shim.c already implements this —
+needs: build.rs compiling amalgamation + shim; removal of
+sqlite3_wal_hook_frames (not a real function); one SQLite copy
+preferred. arjay: push the shim-reading commit and it gets queued
+and run normally.
+
+VOIDED for the benchmark: decode_header/varint/IndexScan optimization
+program (CL-001a/b decode parts). STILL VALID: CL-001d adaptive enter
+policy + EBUSY fix (transport), the flag A/B framework, and the
+BATCH-WALK CONCEPT transfers (one index-cursor sweep for feed
+like-counts via the shim — kensac-style). sqlite-btree remains a
+published general artifact (honest about what it is), just not on
+the benchmark path.
