@@ -6,8 +6,8 @@ license.workspace = true
 description = "The $12 Server Challenge submission: five endpoints on sqlite-btree + uring-http"
 
 [dependencies]
-uring-http = { path = "../crates/uring-http" }
-sqlite-btree = { path = "../crates/sqlite-btree" }
+uring-http = { path = "../crates/uring-http", version = "0.1.0" }
+sqlite-btree = { path = "../crates/sqlite-btree", version = "0.1.0" }
 io-uring.workspace = true
 libc.workspace = true
 # F26 lever: hand-written SHA-NI kernels (runtime-detected via cpufeatures)
