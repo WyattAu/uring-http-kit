@@ -595,6 +595,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "sqlite-ffi"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "sqlite-btree",
+]
+
+[[package]]
 name = "subtle"
 version = "2.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

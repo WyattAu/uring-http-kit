@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/sqlite-btree", "crates/uring-http", "server"]
+members = ["crates/sqlite-btree", "crates/sqlite-ffi", "crates/uring-http", "server"]
 
 [workspace.package]
 edition = "2024"
