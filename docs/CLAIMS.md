@@ -123,3 +123,17 @@ itself (ADR 0005 adaptive scheduler) or multishot recv.
 - G5 baseline table (kensac 11-14k vs ours 6-6.5k req/s, confined
   rig): measured 2026-11-22, PLAN.md table. Rig limit: confined k6
   saturates ~6.4k — absolute numbers require arjay's box.
+
+## CL-001e: post-program verification profile (2026-11-28)
+
+Full-server strace under a 4800-request burst (box load 25.75 —
+diagnostic-grade), post CL-001a/b/c/d:
+- io_uring_enter: 1,632 calls (was 5,271), 113 errors / 6.9% (was
+  1,972 / 37%) — the adaptive policy + EBUSY tolerance hold under
+  saturation
+- openat 13, mmap 33 = startup-only — the WAL cycle fix holds
+- statx 2,146 = the per-refresh freshness gate at ~2µs (rule-5 floor,
+  by design)
+The syscall wall is demolished; remaining latency under this noisy
+run is box noise, not syscalls. Next lever (if arjay's box still
+shows a gap): multishot recv + buffer rings, ADR 0005 scheduler.
