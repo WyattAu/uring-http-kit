@@ -695,7 +695,7 @@ dependencies = [
 [[package]]
 name = "uring-kit"
 version = "0.1.1"
-source = "git+https://github.com/WyattAu/uring-kit?rev=b67bb9f22a672d2f72ba0d9e38a19b01efe3498b#b67bb9f22a672d2f72ba0d9e38a19b01efe3498b"
+source = "git+https://github.com/WyattAu/uring-kit?rev=2ab15cf30face0666821a83148f100760bc5b8dd#2ab15cf30face0666821a83148f100760bc5b8dd"
 dependencies = [
  "io-uring",
  "libc",
