@@ -82,7 +82,9 @@ def cmd_deploy(args):
     # 3. start with flags
     env_prefix = " ".join(flags) if flags else ""
     try:
-        out = sh(f"cd {RDIR} && {env_prefix} SQLITE_PATH={RDIR}/seed.db "
+        # ulimit -n 65535: the SPEC E2 fd budget (the ssh login shell's
+        # 1024 default exhausts at ~1000 keep-alive connections)
+        out = sh(f"cd {RDIR} && ulimit -n 65535 && {env_prefix} SQLITE_PATH={RDIR}/seed.db "
                  f"JWT_SECRET={SECRET} HOST=0.0.0.0 PORT={PORT} "
                  f"nohup taskset -c 1 ./feed-server > server.log 2>&1 < /dev/null & "
                  f"sleep 3; curl -s --max-time 3 http://127.0.0.1:{PORT}/health; exit 0", timeout=25)
