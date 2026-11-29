@@ -29,6 +29,10 @@ kill $SRV_PID 2>/dev/null || true
 wait $SRV_PID 2>/dev/null || true
 
 echo "== merge + profile-use rebuild =="
-llvm-profdata merge -o "$PROF_DIR/pgo.profdata" "$PROF_DIR"/*.profraw
+# the SYSTEM llvm-profdata's format version mismatches rustc's profraw
+# (v11 vs v10) — use the rustup toolchain's matching binary
+PROFDATA_BIN=$(ls "$HOME"/.rustup/toolchains/*/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-profdata 2>/dev/null | head -1)
+PROFDATA_BIN=${PROFDATA_BIN:-llvm-profdata}
+"$PROFDATA_BIN" merge -o "$PROF_DIR/pgo.profdata" "$PROF_DIR"/*.profraw
 RUSTFLAGS="-Cprofile-use=$PROF_DIR/pgo.profdata" cargo build --release -p feed-server
 echo "PGO binary at target/release/feed-server (baseline binary kept at $CALIB/server-baseline)"
