@@ -177,3 +177,23 @@ The conformance suite never caught the bug: test.sh's clients don't
 keep-alive, so consumed was always 0. k6 was this binary's first
 keep-alive client. The fix + the users-held baselines are the
 program's new instrument: bisect users on the calib rig per lever.
+
+## CL-003: PGO A/B INCONCLUSIVE — the rig noise floor exceeds the effect (2026-11-29)
+
+Instrument: loopback paired-interleave on the calib VM (server core 1,
+k6 core 0, 3 rounds each, 800 VUs/45s). The static k6 v0.54 deployed
+on the VM (the workstation k6 was nix-dynamic + the workstation load
+poisoned cross-machine latencies — the two-box fix).
+
+RESULTS: base med-of-med 36ms vs PGO 39ms — the PGO effect (expected
+5-15%) is INVISIBLE: identical-config PGO rounds varied med 12-55ms
+(the box noise = the R730 host's other guests sharing the package,
+uncontrollable). req/s stable 165-168 (demand-limited, not capacity).
+
+VERDICT: the PGO ship decision DEFERS to arjay's box (his benchmark
+batch = the scoring instrument; PGO is a compile-time flag, zero risk,
+revisit when his batch runs both builds if desired). The infrastructure
+(pgo.sh with the rustup profdata, the interleave script on the VM) is
+permanent. LESSON: this rig's noise floor (med spread 12-55ms on
+identical configs) exceeds sub-20% effects — only >=2x effects are
+measurable locally; everything smaller defers to arjay's box.
