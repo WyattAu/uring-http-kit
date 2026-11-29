@@ -38,18 +38,20 @@ impl ShimReader {
     pub fn begin_pass(&mut self) -> Result<(), String> {
         // end the previous read txn ONLY if one is open (the first
         // pass has none — committing then errored and disabled the
-        // shim at startup, arjay's diagnosis)
+        // shim at startup, arjay's first diagnosis)
         if self.txn_open {
             let rc = unsafe { sqlite_ffi::sqlite3_ffi_end_read(self.conn.btree) };
             if rc != 0 {
                 self.txn_open = false;
-                return Err(format!("end_read rc={rc}"));
+                let msg = self.conn.last_err();
+                return Err(format!("end_read rc={rc}: {msg}"));
             }
         }
         let rc = unsafe { sqlite_ffi::sqlite3_ffi_begin_read(self.conn.btree) };
         if rc != 0 {
             self.txn_open = false;
-            return Err(format!("begin_read rc={rc}"));
+            let msg = self.conn.last_err();
+            return Err(format!("begin_read rc={rc}: {msg}"));
         }
         self.txn_open = true;
         Ok(())

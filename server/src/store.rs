@@ -151,12 +151,14 @@ impl Store {
     /// committed through the writer connection.
     pub fn refresh_snapshot(&mut self) {
         // shim per-pass snapshot: end the previous read txn, start a
-        // fresh one (rule 5: reads as-of the serving pass). A fault
-        // disables the shim (falls back to the mmap reader / bundled).
+        // fresh one (rule 5: reads as-of the serving pass). TRANSIENT
+        // faults retry next pass (the shim stays enabled); only the
+        // OPEN failure (at startup) removes it. The read path degrades
+        // to plain SQL through SQLite — never to the mmap reader
+        // (rule 2: our own file-format engine is off the path).
         if let Some(shim) = &self.shim {
-            if shim.borrow_mut().begin_pass().is_err() {
-                eprintln!("store: shim begin_pass failed; disabling shim");
-                self.shim = None;
+            if let Err(e) = shim.borrow_mut().begin_pass() {
+                eprintln!("store: shim begin_pass failed ({e}); reads fall back to SQL this pass");
             }
         }
         if let Some(r) = self.reader.as_mut() {
