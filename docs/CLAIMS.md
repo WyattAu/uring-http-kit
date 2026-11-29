@@ -226,3 +226,19 @@ With both fixed: all gates pass with huge margins. The 1600-level:
 rig-starved (the workstation k6 + the old Xeon core cap ~300 req/s
 served — his box's fast core + the separate k6 machine set his own
 ceiling). The real score = arjay's box.
+
+## CL-006: THE NOISE FLOOR — the calib rig resolves only >=2x effects (2026-11-29)
+
+5 identical-binary 800-VU runs (the post-CL-001d server, arjay's
+load.js protocol): med spread 62-326ms (median 88, stdev 114 —
+CV >100%!), p95 357-603ms, req/s 291-320, 0 errors everywhere.
+THE MDE at 5 samples: ~229ms on the median — 2 stdev. The waves
+synchronize stochastically (the VU think-time alignment), the box's
+co-tenant guests spike randomly, and the run-to-run variance exceeds
+every optimization effect under 2x. MEASUREMENT RULE (ledgered):
+this rig resolves >=2x effects only. Smaller levers (PGO 5-15%,
+mimalloc 0-8%, flag tweaks) are UNMEASURABLE here — they defer to
+arjay's box (his benchmark batch = the instrument, n=1 but the
+scoring protocol's 5-min holds + the batch queue average it).
+The big levers (multishot recv, SendZc, the scheduler) target 2x+
+and ARE measurable here — that's the experiment queue's order.
