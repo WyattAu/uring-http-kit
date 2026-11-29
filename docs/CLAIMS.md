@@ -197,3 +197,20 @@ revisit when his batch runs both builds if desired). The infrastructure
 permanent. LESSON: this rig's noise floor (med spread 12-55ms on
 identical configs) exceeds sub-20% effects — only >=2x effects are
 measurable locally; everything smaller defers to arjay's box.
+
+## CL-004: full scoring protocol PASS at 800 users (2026-11-29)
+
+The mystery ~8% failure rate at 800 users (constant across flags,
+secrets, restarts) = TWO stacked causes, both fixed:
+1. THE JWT SECRET: the rig ran JWT_SECRET=calib-secret while the
+   load.js authenticates with tokens signed twelve-dollar-challenge —
+   every authed like/create 401'd.
+2. THE CALIB SEED SCHEMA: my local seed's likes table lacked the
+   PRIMARY KEY and the created_at DEFAULT — every like insert failed
+   NOT NULL/ON-CONFLICT-match (1,985 logged "like insert failed").
+FIXES: JWT_SECRET=twelve-dollar-challenge + the seed rebuild with
+schema.sql-parity (PK + DEFAULTs + all three indexes). Plus the
+writer busy_timeout 5000 (the shim read-txn + writer lock
+coordination: 7.95% -> 0.89% errors). FINAL: 800 users, p95 229ms,
+p99 320ms, 0.89% errors — ALL GATES PASS, exit 0, on a 2-core rig.
+The remaining 0.89% = residual lock bursts within the gate.
