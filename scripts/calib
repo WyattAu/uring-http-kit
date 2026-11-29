@@ -74,17 +74,20 @@ def cmd_deploy(args):
         die("port 8080 still listening after kill")
     # 2. copy via cat-pipe (scp's SFTP open hits ETXTBSY quirks); the
     #    mkdir -p first: a VM reboot wipes /dev/shm (the tmpfs lesson)
-    r = subprocess.run(f"cat {shlex.quote(bin_path)} | " + " ".join(
-        SSH[:5] + [f"{USER}@{HOST}", f"mkdir -p {RDIR} && cat > {RDIR}/feed-server && chmod +x {RDIR}/feed-server"]),
-        shell=True, capture_output=True, text=True, timeout=180)
+    dest = f"{USER}@{HOST}"
+    remote = f"mkdir -p {RDIR} && cat > {RDIR}/feed-server && chmod +x {RDIR}/feed-server"
+    r = subprocess.run('cat ' + shlex.quote(bin_path) + ' | ssh -o ConnectTimeout=10 -i ' + shlex.quote(KEY) + ' ' + shlex.quote(dest) + ' ' + shlex.quote(remote), shell=True, capture_output=True, text=True, timeout=180)
     if r.returncode != 0:
         die(f"binary copy failed: {r.stderr[-120:]}")
     # 3. start with flags
     env_prefix = " ".join(flags) if flags else ""
-    out = sh(f"cd {RDIR} && {env_prefix} SQLITE_PATH={RDIR}/seed.db "
-             f"JWT_SECRET={SECRET} HOST=0.0.0.0 PORT={PORT} "
-             f"nohup taskset -c 1 ./feed-server > server.log 2>&1 < /dev/null & "
-             f"sleep 3; curl -s --max-time 3 http://127.0.0.1:{PORT}/health; exit 0")
+    try:
+        out = sh(f"cd {RDIR} && {env_prefix} SQLITE_PATH={RDIR}/seed.db "
+                 f"JWT_SECRET={SECRET} HOST=0.0.0.0 PORT={PORT} "
+                 f"nohup taskset -c 1 ./feed-server > server.log 2>&1 < /dev/null & "
+                 f"sleep 3; curl -s --max-time 3 http://127.0.0.1:{PORT}/health; exit 0", timeout=25)
+    except subprocess.TimeoutExpired:
+        out = ""  # the nohup'd child holds the ssh pipe; health decides
     if '"status":"ok"' not in out:
         die(f"server not healthy after start; log tail: {sh(f'tail -3 {RDIR}/server.log; exit 0')[-200:]}")
     # 4. shim liveness: a feed request must return rows
