@@ -158,3 +158,22 @@ BATCH-WALK CONCEPT transfers (one index-cursor sweep for feed
 like-counts via the shim — kensac-style). sqlite-btree remains a
 published general artifact (honest about what it is), just not on
 the benchmark path.
+
+## CL-002: keep-alive parse-offset bug found + fixed; users-held baselined (2026-11-29)
+
+BUG (the first keep-alive load test exposed it): consume()'s consumed
+offset was set to the request's SLICE-RELATIVE end instead of advancing
+by it — from the second request per connection, the parse re-ran over
+consumed bytes (duplicate/stale responses, desync, Fatal+close), and
+the buffer never drained (unbounded growth -> the sustained-load
+degradation + OOM). Two-character fix: conn.consumed += total.
+
+RESULT on arjay's own bench/load.js against the calib VM:
+- 800 users: ALL GATES PASS — p95 25ms, p99 100ms, 0.00% errors
+  (was p95 457ms, 7.9% errors pre-fix — an 18x tail improvement)
+- 1600 users: rig starvation (med 3ms, p95 60s-timeouts at ~105 req/s
+  served) — a rig limitation, not a server defect
+The conformance suite never caught the bug: test.sh's clients don't
+keep-alive, so consumed was always 0. k6 was this binary's first
+keep-alive client. The fix + the users-held baselines are the
+program's new instrument: bisect users on the calib rig per lever.
