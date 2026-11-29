@@ -16,6 +16,8 @@ pub struct Roots {
     pub users: u32,
     pub posts: u32,
     pub likes_idx: u32,
+    pub posts_created_idx: u32,
+    pub posts_user_idx: u32,
 }
 
 pub struct Store {
@@ -82,10 +84,10 @@ impl Store {
             }
         }
 
-        let mut roots = Roots { users: 0, posts: 0, likes_idx: 0 };
+        let mut roots = Roots { users: 0, posts: 0, likes_idx: 0, posts_created_idx: 0, posts_user_idx: 0 };
         {
             let mut st = writer
-                .prepare("SELECT name, rootpage FROM sqlite_schema WHERE name IN ('users','posts','likes_post_id_idx')")
+                .prepare("SELECT name, rootpage FROM sqlite_schema WHERE name IN ('users','posts','likes_post_id_idx','posts_created_at_id_idx','posts_user_id_idx')")
                 .map_err(|e| e.to_string())?;
             let mut rows = st.query([]).map_err(|e| e.to_string())?;
             while let Some(r) = rows.next().map_err(|e| e.to_string())? {
@@ -95,6 +97,8 @@ impl Store {
                     "users" => roots.users = page as u32,
                     "posts" => roots.posts = page as u32,
                     "likes_post_id_idx" => roots.likes_idx = page as u32,
+                    "posts_created_at_id_idx" => roots.posts_created_idx = page as u32,
+                    "posts_user_id_idx" => roots.posts_user_idx = page as u32,
                     _ => {}
                 }
             }
