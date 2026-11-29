@@ -54,6 +54,10 @@ impl Store {
         writer.pragma_update(None, "journal_mode", "WAL").map_err(|e| e.to_string())?;
         writer.pragma_update(None, "synchronous", "NORMAL").map_err(|e| e.to_string())?;
         writer.pragma_update(None, "wal_autocheckpoint", 0).map_err(|e| e.to_string())?;
+        // the shim's read txn holds a WAL read-mark across passes; the
+        // writer's lock attempts must retry (not insta-BUSY) — the 500s
+        // under load were exactly this
+        writer.pragma_update(None, "busy_timeout", 5000).map_err(|e| e.to_string())?;
         writer.pragma_update(None, "temp_store", "MEMORY").map_err(|e| e.to_string())?;
 
         // layout verification: column order must match what the reader decodes

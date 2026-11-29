@@ -706,6 +706,9 @@ impl Server {
         status: u16,
         body: &[u8],
     ) {
+        if status >= 400 && std::env::var_os("RESP_LOG").is_some() {
+            eprintln!("resp: status={status} bytes={}", body.len());
+        }
         if std::env::var_os("LOOP_DEBUG").is_some() {
             eprintln!("send_response fd {fd} status {status} len {}", body.len());
         }
