@@ -35,6 +35,7 @@ pub type sqlite3 = [u8; 0];
 pub type sqlite3_stmt = [u8; 0];
 
 pub const SQLITE_OPEN_READONLY: c_int = 0x00000001;
+pub const SQLITE_OPEN_READWRITE: c_int = 0x00000002;
 pub const SQLITE_OPEN_NOMUTEX: c_int = 0x00008000;
 
 unsafe extern "C" {
@@ -138,6 +139,11 @@ impl BtreeConn {
 
     /// Opens the database READ-ONLY, NOMUTEX (single-thread pass loop),
     /// extracts the main Btree handle via the glue.
+    /// Opens the database for the shim's read path. READWRITE (not
+    /// READONLY): on WAL databases a read-only connection cannot
+    /// initialize the WAL index — BtreeBeginTrans then fails NOTADB
+    /// (rc=26) on arjay's box. The connection never writes; the
+    /// READWRITE flag just lets the pager init/recover.
     pub fn open_readonly(path: &str) -> Result<Self, String> {
         let cpath = CString::new(path).map_err(|_| "path contains NUL")?;
         let mut db: *mut sqlite3 = std::ptr::null_mut();
@@ -145,7 +151,7 @@ impl BtreeConn {
             sqlite3_open_v2(
                 cpath.as_ptr(),
                 &mut db,
-                SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX,
+                SQLITE_OPEN_READWRITE | SQLITE_OPEN_NOMUTEX,
                 std::ptr::null(), // default unix VFS
             )
         };
