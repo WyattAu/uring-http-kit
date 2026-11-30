@@ -23,8 +23,8 @@
 
 #![allow(non_camel_case_types, non_snake_case)]
 
-use std::ffi::{CString, CStr};
-use std::os::raw::{c_char, c_int, c_void};
+use std::ffi::CString;
+use std::os::raw::{c_char, c_int};
 
 pub type Pgno = u32;
 pub type BtShared = [u8; 0];
@@ -32,10 +32,8 @@ pub type BtCursor = [u8; 0];
 pub type Btree = [u8; 0];
 pub type KeyInfo = [u8; 0];
 pub type sqlite3 = [u8; 0];
-pub type sqlite3_stmt = [u8; 0];
 
 pub const SQLITE_OPEN_READONLY: c_int = 0x00000001;
-pub const SQLITE_OPEN_READWRITE: c_int = 0x00000002;
 pub const SQLITE_OPEN_NOMUTEX: c_int = 0x00008000;
 
 unsafe extern "C" {
@@ -82,7 +80,6 @@ unsafe extern "C" {
     pub fn sqlite3_ffi_btree(db: *mut sqlite3, i_db: c_int) -> *mut Btree;
     pub fn sqlite3_ffi_keyinfo_desc(db: *mut sqlite3, n_field: c_int) -> *mut KeyInfo;
     pub fn sqlite3_ffi_keyinfo_desc2(db: *mut sqlite3) -> *mut KeyInfo;
-    pub fn sqlite3_ffi_keyinfo_asc_int(db: *mut sqlite3) -> *mut KeyInfo;
     pub fn sqlite3_ffi_begin_read(bt: *mut Btree) -> c_int;
     pub fn sqlite3_ffi_end_read(bt: *mut Btree) -> c_int;
     pub fn sqlite3_ffi_cursor_new(
@@ -126,11 +123,6 @@ impl BtreeConn {
         IndexCursor::desc_int_on(self.btree, root, self.db)
     }
 
-    /// Opens an ASC integer-key index cursor bound to this connection.
-    pub fn asc_int_cursor(&self, root: Pgno) -> Option<IndexCursor> {
-        IndexCursor::asc_int_on(self.btree, root, self.db)
-    }
-
     /// Opens a 2-field descending index cursor (created_at DESC, id
     /// DESC — the feed's ORDER BY index).
     pub fn desc2_cursor(&self, root: Pgno) -> Option<IndexCursor> {
@@ -139,11 +131,6 @@ impl BtreeConn {
 
     /// Opens the database READ-ONLY, NOMUTEX (single-thread pass loop),
     /// extracts the main Btree handle via the glue.
-    /// Opens the database for the shim's read path. READWRITE (not
-    /// READONLY): on WAL databases a read-only connection cannot
-    /// initialize the WAL index — BtreeBeginTrans then fails NOTADB
-    /// (rc=26) on arjay's box. The connection never writes; the
-    /// READWRITE flag just lets the pager init/recover.
     pub fn open_readonly(path: &str) -> Result<Self, String> {
         let cpath = CString::new(path).map_err(|_| "path contains NUL")?;
         let mut db: *mut sqlite3 = std::ptr::null_mut();
@@ -151,7 +138,7 @@ impl BtreeConn {
             sqlite3_open_v2(
                 cpath.as_ptr(),
                 &mut db,
-                SQLITE_OPEN_READWRITE | SQLITE_OPEN_NOMUTEX,
+                SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX,
                 std::ptr::null(), // default unix VFS
             )
         };
@@ -275,23 +262,6 @@ impl IndexCursor {
         }
     }
 
-    /// Opens an ASC index cursor (single integer first field — the
-    /// likes-post_id index shape). The DESC variant lands inverted.
-    pub fn asc_int_on(bt: *mut Btree, root: Pgno, db: *mut sqlite3) -> Option<Self> {
-        unsafe {
-            let ki = sqlite3_ffi_keyinfo_asc_int(db);
-            if ki.is_null() {
-                return None;
-            }
-            let cur = sqlite3_ffi_cursor_new(bt, root, ki);
-            if cur.is_null() {
-                sqlite3_ffi_keyinfo_unref(ki);
-                return None;
-            }
-            Some(IndexCursor { cur, keyinfo: ki })
-        }
-    }
-
     pub fn first(&self) -> i32 {
         unsafe { sqlite3_ffi_index_first(self.cur) }
     }
@@ -346,24 +316,19 @@ unsafe extern "C" {
 }
 
 impl BtreeConn {
-    /// Executes one SQL statement (no results expected). Rule 6: the
-    /// caller wraps writes in BEGIN/COMMIT so durability precedes the
-    /// response (group-commit form).
+    /// Executes one SQL statement (no results expected).
     pub fn exec(&self, sql: &str) -> Result<(), String> {
         let csql = CString::new(sql).map_err(|_| "sql contains NUL")?;
         let mut err: *mut c_char = std::ptr::null_mut();
         let rc = unsafe { sqlite3_exec(self.db, csql.as_ptr(), None, std::ptr::null_mut(), &mut err) };
         if rc != 0 {
-            let msg = if err.is_null() {
-                format!("exec rc={rc}")
-            } else {
-                let m = unsafe {
-                    std::ffi::CStr::from_ptr(err).to_string_lossy().into_owned()
-                };
-                unsafe { sqlite3_free(err.cast()) };
-                format!("exec: {m}")
+            let msg = unsafe {
+                if err.is_null() { format!("exec rc={rc}") } else {
+                    let m = std::ffi::CStr::from_ptr(err).to_string_lossy().into_owned();
+                    sqlite3_free(err.cast());
+                    m
+                }
             };
-            unsafe { sqlite3_free(err.cast()) };
             return Err(msg);
         }
         Ok(())
@@ -418,6 +383,8 @@ impl BtreeConn {
 #[cfg(test)]
 mod probe;
 
+// ---- the public sqlite3 SQL API: ONE connection does reads AND writes
+// (no cross-connection lock contention, one runtime instance) ----
 
 unsafe extern "C" {
     pub fn sqlite3_prepare_v2(
@@ -431,6 +398,7 @@ unsafe extern "C" {
     pub fn sqlite3_finalize(p_stmt: *mut std::os::raw::c_void) -> c_int;
     pub fn sqlite3_column_text(p_stmt: *mut std::os::raw::c_void, col: c_int) -> *const c_char;
     pub fn sqlite3_column_bytes(p_stmt: *mut std::os::raw::c_void, col: c_int) -> c_int;
+    pub fn sqlite3_bind_int64(p_stmt: *mut std::os::raw::c_void, idx: c_int, value: i64) -> c_int;
 }
 pub const SQLITE_ROW: c_int = 100;
 
@@ -474,28 +442,4 @@ impl BtreeConn {
             if e.is_null() { "unknown".into() } else { std::ffi::CStr::from_ptr(e).to_string_lossy().into_owned() }
         }
     }
-
-    pub fn commit_write(&self) -> Result<(), String> {
-        self.exec("COMMIT")
-    }
-}
-
-/// SQLite SQL text-literal escaping: single quotes doubled. Rejects
-/// embedded NULs (the SPEC bodies are TEXT; NULs never reach us).
-pub fn sql_escape_text(bytes: &[u8]) -> Result<String, String> {
-    if bytes.contains(&0) {
-        return Err("NUL byte in text".into());
-    }
-    let mut out = String::with_capacity(bytes.len() + 2);
-    out.push('\'');
-    for &b in bytes {
-        if b == b'\'' {
-            out.push('\'');
-            out.push('\'');
-        } else {
-            out.push(b as char);
-        }
-    }
-    out.push('\'');
-    Ok(out)
 }
