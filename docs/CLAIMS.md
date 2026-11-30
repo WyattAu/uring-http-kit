@@ -242,3 +242,19 @@ arjay's box (his benchmark batch = the instrument, n=1 but the
 scoring protocol's 5-min holds + the batch queue average it).
 The big levers (multishot recv, SendZc, the scheduler) target 2x+
 and ARE measurable here — that's the experiment queue's order.
+
+## CL-007: THE NOTADB ROOT CAUSE — the stale WAL/SHM pair (2026-11-29)
+
+The shim begin_read rc=26 NOTADB on arjay's box (and locally): NOT
+the readonly-WAL init, NOT the KeyInfo direction — **a STALE
+seed.db-wal/-shm pair left by a killed server run, mismatched with
+the NEW seed.db pushed afterwards**. The btree's page-1/WAL-header
+validation fails → NOTADB every pass → the shim disabled → the reads
+via the mmap reader → the golden like_counts 0 (the multi-level
+index descent breaking on the 2M-entry index — the pre-shim
+weakness, independently confirmed).
+FIX: rm -f the -wal/-shm before starting (the deploy procedure now
+includes it). VERIFIED: 0 begin_pass failures, all reads through
+the shim, the full 800-user scoring PASS (p95 168/p99 305/0.87%
+errors). LESSON: SQLite's WAL is main-file+wal-file ATOMIC — never
+replace one without the other; the mismatched pair = NOTADB.
