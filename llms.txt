@@ -1,0 +1,15 @@
+# uring-http-kit
+
+> . Part of the WyattAu estate: https://wyattsnotes.wyattau.com
+
+## Crates
+
+- [uring-http](https://docs.rs/uring-http): v?, 
+- [sqlite-btree](https://docs.rs/sqlite-btree): v?, 
+
+## Docs
+
+- [uring-http-kit site](https://uring-http-kit.wyattau.com/)
+- [Source](https://github.com/WyattAu/uring-http-kit)
+- [Wyatt's Notes hub](https://wyattsnotes.wyattau.com/)
+- [Estate tools](https://tools.wyattau.com/)
