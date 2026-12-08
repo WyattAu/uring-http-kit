@@ -1,11 +1,12 @@
 # uring-http-kit
 
-> . Part of the WyattAu estate: https://wyattsnotes.wyattau.com
+> Single-thread io_uring event loop with hand-written HTTP/1.1 and fixed-shape JSON response templating. Part of the WyattAu estate: https://wyattsnotes.wyattau.com
 
 ## Crates
 
-- [uring-http](https://docs.rs/uring-http): v?, 
-- [sqlite-btree](https://docs.rs/sqlite-btree): v?, 
+- [uring-http](https://docs.rs/uring-http): v0.1.0, Single-thread io_uring event loop with hand-written HTTP/1.1 and fixed-shape JSON response templating
+- [sqlite-btree](https://docs.rs/sqlite-btree): v0.1.0, Bounds-checked SQLite record/varint decoding and a pure-Rust read-only B-tree/WAL reader over mmap
+- [feed-server](https://docs.rs/feed-server): v0.1.0, The $12 Server Challenge submission: five endpoints on sqlite-btree + uring-http
 
 ## Docs
 
