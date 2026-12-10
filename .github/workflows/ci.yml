@@ -1,0 +1,27 @@
+# Estate gate for the io_uring HTTP server workspace (uring-http,
+# sqlite-btree, feed-server are published). Tier b until coverage is
+# measured; miri is off because the io_uring path makes real syscalls,
+# which miri cannot emulate.
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  merge_group:
+  schedule:
+    - cron: "0 6 1 * *" # monthly bitrot
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    uses: WyattAu/engineering-standards/.github/workflows/rust-kit.yml@6e0acc0537212dcccae9e94225f7ed700facb116
+    with:
+      tier: b
+      all-features: true
