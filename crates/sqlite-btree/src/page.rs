@@ -73,7 +73,16 @@ pub fn parse_page(page: &[u8], pgno: u32) -> Result<PageHeader, ReaderError> {
     if interior && ncells == 0 && right_child == Some(0) {
         return Err(ReaderError::Corrupt("interior page without children"));
     }
-    Ok(PageHeader { kind: if interior { kind_of(interior, index_kind(kind)) } else { kind_of(false, index_kind(kind)) }, ncells, ptr_array: h + header_len, right_child })
+    Ok(PageHeader {
+        kind: if interior {
+            kind_of(interior, index_kind(kind))
+        } else {
+            kind_of(false, index_kind(kind))
+        },
+        ncells,
+        ptr_array: h + header_len,
+        right_child,
+    })
 }
 
 fn unknown_page(k: u8) -> &'static str {
@@ -122,7 +131,10 @@ pub fn parse_table_leaf_cell<'a>(
     if end > page.len() {
         return Err(ReaderError::Corrupt("table cell payload past page"));
     }
-    Ok(TableCell { rowid: rowid as i64, payload: &page[payload_start..end] })
+    Ok(TableCell {
+        rowid: rowid as i64,
+        payload: &page[payload_start..end],
+    })
 }
 
 /// Table interior cell: left-child page number + rowid key.
@@ -180,7 +192,7 @@ pub fn be32(page: &[u8], off: usize) -> Option<u32> {
 fn map_varint(e: crate::DecodeError) -> ReaderError {
     match e {
         crate::DecodeError::Truncated => ReaderError::Corrupt("varint past page end"),
-        other => ReaderError::Corrupt( varint_msg(other)),
+        other => ReaderError::Corrupt(varint_msg(other)),
     }
 }
 

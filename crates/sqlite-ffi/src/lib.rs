@@ -82,31 +82,19 @@ unsafe extern "C" {
     pub fn sqlite3_ffi_keyinfo_desc2(db: *mut sqlite3) -> *mut KeyInfo;
     pub fn sqlite3_ffi_begin_read(bt: *mut Btree) -> c_int;
     pub fn sqlite3_ffi_end_read(bt: *mut Btree) -> c_int;
-    pub fn sqlite3_ffi_cursor_new(
-        bt: *mut Btree,
-        root: Pgno,
-        ki: *mut KeyInfo,
-    ) -> *mut BtCursor;
+    pub fn sqlite3_ffi_cursor_new(bt: *mut Btree, root: Pgno, ki: *mut KeyInfo) -> *mut BtCursor;
     pub fn sqlite3_ffi_cursor_free(cur: *mut BtCursor);
     pub fn sqlite3_ffi_table_last(cur: *mut BtCursor) -> c_int;
     pub fn sqlite3_ffi_table_prev(cur: *mut BtCursor) -> c_int;
     pub fn sqlite3_ffi_table_rowid(cur: *mut BtCursor) -> i64;
     pub fn sqlite3_ffi_payload_size(cur: *mut BtCursor) -> u32;
-    pub fn sqlite3_ffi_payload_copy(
-        cur: *mut BtCursor,
-        buf: *mut u8,
-        cap: c_int,
-    ) -> c_int;
+    pub fn sqlite3_ffi_payload_copy(cur: *mut BtCursor, buf: *mut u8, cap: c_int) -> c_int;
     pub fn sqlite3_ffi_table_moveto(cur: *mut BtCursor, rowid: i64) -> c_int;
     pub fn sqlite3_ffi_table_seek_rowid(cur: *mut BtCursor, rowid: i64) -> c_int;
     pub fn sqlite3_ffi_index_first(cur: *mut BtCursor) -> c_int;
     pub fn sqlite3_ffi_index_next(cur: *mut BtCursor) -> c_int;
     pub fn sqlite3_ffi_index_eof(cur: *mut BtCursor) -> c_int;
-    pub fn sqlite3_ffi_index_moveto_i64(
-        cur: *mut BtCursor,
-        ki: *mut KeyInfo,
-        key: i64,
-    ) -> c_int;
+    pub fn sqlite3_ffi_index_moveto_i64(cur: *mut BtCursor, ki: *mut KeyInfo, key: i64) -> c_int;
     pub fn sqlite3_ffi_keyinfo_unref(ki: *mut KeyInfo);
 }
 
@@ -299,14 +287,20 @@ impl Drop for IndexCursor {
 
 unsafe impl Send for IndexCursor {}
 
-
 // ---- public SQL API (writes + health) — same connection, one copy ----
 
 unsafe extern "C" {
     pub fn sqlite3_exec(
         db: *mut sqlite3,
         sql: *const c_char,
-        callback: Option<unsafe extern "C" fn(*mut std::ffi::c_void, c_int, *mut *mut c_char, *mut *mut c_char) -> c_int>,
+        callback: Option<
+            unsafe extern "C" fn(
+                *mut std::ffi::c_void,
+                c_int,
+                *mut *mut c_char,
+                *mut *mut c_char,
+            ) -> c_int,
+        >,
         cb_arg: *mut std::ffi::c_void,
         err_out: *mut *mut c_char,
     ) -> c_int;
@@ -320,10 +314,13 @@ impl BtreeConn {
     pub fn exec(&self, sql: &str) -> Result<(), String> {
         let csql = CString::new(sql).map_err(|_| "sql contains NUL")?;
         let mut err: *mut c_char = std::ptr::null_mut();
-        let rc = unsafe { sqlite3_exec(self.db, csql.as_ptr(), None, std::ptr::null_mut(), &mut err) };
+        let rc =
+            unsafe { sqlite3_exec(self.db, csql.as_ptr(), None, std::ptr::null_mut(), &mut err) };
         if rc != 0 {
             let msg = unsafe {
-                if err.is_null() { format!("exec rc={rc}") } else {
+                if err.is_null() {
+                    format!("exec rc={rc}")
+                } else {
                     let m = std::ffi::CStr::from_ptr(err).to_string_lossy().into_owned();
                     sqlite3_free(err.cast());
                     m
@@ -349,7 +346,12 @@ impl BtreeConn {
         let csql = CString::new(sql).map_err(|_| "sql contains NUL")?;
         let mut err: *mut c_char = std::ptr::null_mut();
         struct Sink(std::cell::Cell<Option<i64>>);
-        unsafe extern "C" fn cb(sink: *mut std::ffi::c_void, _n: c_int, vals: *mut *mut c_char, _cols: *mut *mut c_char) -> c_int {
+        unsafe extern "C" fn cb(
+            sink: *mut std::ffi::c_void,
+            _n: c_int,
+            vals: *mut *mut c_char,
+            _cols: *mut *mut c_char,
+        ) -> c_int {
             let sink = unsafe { &*(sink as *const Sink) };
             let first = unsafe { *vals.add(0) };
             if first.is_null() {
@@ -407,7 +409,15 @@ impl BtreeConn {
     pub fn query_text(&self, sql: &str) -> Result<Option<Vec<u8>>, String> {
         let csql = CString::new(sql).map_err(|_| "sql contains NUL")?;
         let mut stmt: *mut std::os::raw::c_void = std::ptr::null_mut();
-        let rc = unsafe { sqlite3_prepare_v2(self.db, csql.as_ptr(), -1, stmt as *mut _, std::ptr::null_mut()) };
+        let rc = unsafe {
+            sqlite3_prepare_v2(
+                self.db,
+                csql.as_ptr(),
+                -1,
+                stmt as *mut _,
+                std::ptr::null_mut(),
+            )
+        };
         if rc != 0 {
             return Err(format!("prepare rc={rc}"));
         }
@@ -439,7 +449,11 @@ impl BtreeConn {
     pub fn last_err(&self) -> String {
         unsafe {
             let e = sqlite3_errmsg(self.db);
-            if e.is_null() { "unknown".into() } else { std::ffi::CStr::from_ptr(e).to_string_lossy().into_owned() }
+            if e.is_null() {
+                "unknown".into()
+            } else {
+                std::ffi::CStr::from_ptr(e).to_string_lossy().into_owned()
+            }
         }
     }
 }

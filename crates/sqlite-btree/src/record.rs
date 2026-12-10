@@ -20,7 +20,7 @@
 //! at startup imply every later decode yields exactly the expected field
 //! count and types.
 
-use crate::{varint, DecodeError};
+use crate::{DecodeError, varint};
 
 /// A decoded field: byte range into the record body plus its serial type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,11 +58,7 @@ pub const fn serial_type_body_len(serial_type: u64) -> Option<usize> {
 #[inline(always)]
 fn decode_varint1(buf: &[u8], pos: usize) -> Option<(u64, usize)> {
     let b = *buf.get(pos)?;
-    if b < 0x80 {
-        Some((b as u64, 1))
-    } else {
-        None
-    }
+    if b < 0x80 { Some((b as u64, 1)) } else { None }
 }
 
 /// Decode the header of a record body into `out`, allocation-free.
@@ -95,7 +91,11 @@ pub fn decode_header(buf: &[u8], out: &mut [Field]) -> Result<(usize, usize), De
         if count >= out.len() {
             return Err(DecodeError::TooManyFields);
         }
-        out[count] = Field { serial_type: st, offset: body_off, len };
+        out[count] = Field {
+            serial_type: st,
+            offset: body_off,
+            len,
+        };
         count += 1;
         body_off += len;
     }

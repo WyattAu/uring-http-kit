@@ -9,7 +9,7 @@
 
 use rusqlite::Connection;
 use sqlite_btree::btree::{Cursor, Step, TableSeek};
-use sqlite_btree::record::{decode_header, Field};
+use sqlite_btree::record::{Field, decode_header};
 use sqlite_btree::scan::IndexScan;
 use sqlite_btree::store::Store;
 
@@ -75,7 +75,8 @@ fn e01_structured_random_corpus() {
     let _ = std::fs::remove_file(&db);
     let (conn, mut store) = open_all(db.to_str().unwrap());
 
-    conn.execute("INSERT INTO users (username) VALUES ('u1')", []).unwrap();
+    conn.execute("INSERT INTO users (username) VALUES ('u1')", [])
+        .unwrap();
     let mut rnd = Rnd(42);
     let mut post_seq: i64 = 0;
 
@@ -87,11 +88,8 @@ fn e01_structured_random_corpus() {
             // crossed on this schema; the oracle asserts that assumption)
             let len = (rnd.below(500) + 1) as usize;
             let body: String = "x".repeat(len);
-            conn.execute(
-                "INSERT INTO posts (user_id, body) VALUES (1, ?1)",
-                [&body],
-            )
-            .unwrap();
+            conn.execute("INSERT INTO posts (user_id, body) VALUES (1, ?1)", [&body])
+                .unwrap();
         }
         let likes = rnd.below(60) + 1;
         for _ in 0..likes {
@@ -142,11 +140,9 @@ fn e01_structured_random_corpus() {
             let mut scan = IndexScan::new(&store, likes_r).unwrap();
             let ours_c = scan.count_prefix(id).unwrap();
             let theirs_c: i64 = conn
-                .query_row(
-                    "SELECT COUNT(*) FROM likes WHERE post_id = ?1",
-                    [id],
-                    |r| r.get(0),
-                )
+                .query_row("SELECT COUNT(*) FROM likes WHERE post_id = ?1", [id], |r| {
+                    r.get(0)
+                })
                 .unwrap_or(0);
             assert_eq!(ours_c, theirs_c, "E01 count id {id} round {round}");
         }
@@ -165,7 +161,8 @@ fn e03_checkpoint_mode_fuzz() {
     let db = dir.join("e03.db");
     let _ = std::fs::remove_file(&db);
     let (conn, mut store) = open_all(db.to_str().unwrap());
-    conn.execute("INSERT INTO users (username) VALUES ('u1')", []).unwrap();
+    conn.execute("INSERT INTO users (username) VALUES ('u1')", [])
+        .unwrap();
 
     let modes = ["PASSIVE", "FULL", "RESTART", "TRUNCATE"];
     let mut rnd = Rnd(777);
@@ -175,7 +172,8 @@ fn e03_checkpoint_mode_fuzz() {
         for _ in 0..bodies {
             post_seq += 1;
             let body: String = "y".repeat((rnd.below(400) + 20) as usize);
-            conn.execute("INSERT INTO posts (user_id, body) VALUES (1, ?1)", [&body]).unwrap();
+            conn.execute("INSERT INTO posts (user_id, body) VALUES (1, ?1)", [&body])
+                .unwrap();
         }
         store.refresh().unwrap();
         let mode = modes[(round % 4) as usize];
@@ -184,7 +182,11 @@ fn e03_checkpoint_mode_fuzz() {
 
         // feed head must still be the newest post after every checkpoint mode
         let theirs: i64 = conn
-            .query_row("SELECT id FROM posts ORDER BY created_at DESC, id DESC LIMIT 1", [], |r| r.get(0))
+            .query_row(
+                "SELECT id FROM posts ORDER BY created_at DESC, id DESC LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         let (_, posts_r, likes_r) = roots_of(&conn);
         let mut cur = Cursor::table(&store, posts_r).unwrap();
@@ -221,9 +223,14 @@ fn e02_chaos_sigkill_recovery() {
     // parent creates schema + seeds
     {
         let (conn, _) = open_all(db.to_str().unwrap());
-        conn.execute("INSERT INTO users (username) VALUES ('u1')", []).unwrap();
+        conn.execute("INSERT INTO users (username) VALUES ('u1')", [])
+            .unwrap();
         for i in 1..=50i64 {
-            conn.execute("INSERT INTO posts (user_id, body) VALUES (1, ?1)", [format!("seed {i}")]).unwrap();
+            conn.execute(
+                "INSERT INTO posts (user_id, body) VALUES (1, ?1)",
+                [format!("seed {i}")],
+            )
+            .unwrap();
         }
     }
 
@@ -239,7 +246,9 @@ fn e02_chaos_sigkill_recovery() {
             .spawn()
             .expect("spawn writer child");
         // let it write for a short, random-ish window, then SIGKILL
-        std::thread::sleep(std::time::Duration::from_millis(80 + (child_count * 17) % 120));
+        std::thread::sleep(std::time::Duration::from_millis(
+            80 + (child_count * 17) % 120,
+        ));
         let _ = child.kill();
         child.wait().unwrap();
 
@@ -289,9 +298,14 @@ fn e02_chaos_sigkill_recovery() {
         let _ = std::fs::remove_file(&db);
         {
             let (conn, _) = open_all(db.to_str().unwrap());
-            conn.execute("INSERT INTO users (username) VALUES ('u1')", []).unwrap();
+            conn.execute("INSERT INTO users (username) VALUES ('u1')", [])
+                .unwrap();
             for i in 1..=50i64 {
-                conn.execute("INSERT INTO posts (user_id, body) VALUES (1, ?1)", [format!("seed {i}")]).unwrap();
+                conn.execute(
+                    "INSERT INTO posts (user_id, body) VALUES (1, ?1)",
+                    [format!("seed {i}")],
+                )
+                .unwrap();
             }
         }
     }
@@ -307,7 +321,10 @@ fn e02_child_writer() {
     conn.pragma_update(None, "synchronous", "NORMAL").unwrap();
     loop {
         for _ in 0..20 {
-            let _ = conn.execute("INSERT INTO posts (user_id, body) VALUES (1, 'chaos batch')", []);
+            let _ = conn.execute(
+                "INSERT INTO posts (user_id, body) VALUES (1, 'chaos batch')",
+                [],
+            );
         }
     }
 }

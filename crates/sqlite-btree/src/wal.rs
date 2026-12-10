@@ -167,7 +167,10 @@ impl WalIndex {
             let fs1 = be32(wal, base + 8);
             let fs2 = be32(wal, base + 12);
             if fs1 != self.salt1 || fs2 != self.salt2 {
-                eprintln!("scan: salt mismatch at frame {f}: got ({fs1:#x},{fs2:#x}) want ({:#x},{:#x})", self.salt1, self.salt2);
+                eprintln!(
+                    "scan: salt mismatch at frame {f}: got ({fs1:#x},{fs2:#x}) want ({:#x},{:#x})",
+                    self.salt1, self.salt2
+                );
                 return Ok(ScanResult::Invalid);
             }
             if commit_db_pages != 0 {

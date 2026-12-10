@@ -5,9 +5,9 @@
 //! Scope note: this cursor serves the challenge's four read patterns only.
 //! Overflow cells return `Unsupported` (server falls back per REQ-URIK-R5).
 
+use crate::ReaderError;
 use crate::page::{self, PageHeader, PageKind};
 use crate::store::Store;
-use crate::ReaderError;
 
 /// Max btree depth: 12 is SQLite's own soft ceiling; 8 covers any realistic
 /// tree of our fanout (Lean target: height(btree) <= 8 for our schema).
@@ -39,11 +39,21 @@ pub struct Cursor<'a> {
 
 impl<'a> Cursor<'a> {
     pub fn table(store: &'a Store, root: u32) -> Result<Self, ReaderError> {
-        Ok(Self { store, root, stack: Vec::with_capacity(8), index: false })
+        Ok(Self {
+            store,
+            root,
+            stack: Vec::with_capacity(8),
+            index: false,
+        })
     }
 
     pub fn index(store: &'a Store, root: u32) -> Result<Self, ReaderError> {
-        Ok(Self { store, root, stack: Vec::with_capacity(8), index: true })
+        Ok(Self {
+            store,
+            root,
+            stack: Vec::with_capacity(8),
+            index: true,
+        })
     }
 
     fn page(&self, pgno: u32) -> Result<(&'a [u8], PageHeader), ReaderError> {
@@ -57,17 +67,25 @@ impl<'a> Cursor<'a> {
             return Err(ReaderError::Unsupported("btree too deep"));
         }
         let (bytes, header) = self.page(pgno)?;
-        self.stack.push(Level { pgno, cell: 0, header });
+        self.stack.push(Level {
+            pgno,
+            cell: 0,
+            header,
+        });
         let _ = bytes;
         Ok(())
     }
 
     fn top(&self) -> Result<&Level, ReaderError> {
-        self.stack.last().ok_or(ReaderError::Corrupt("empty cursor stack"))
+        self.stack
+            .last()
+            .ok_or(ReaderError::Corrupt("empty cursor stack"))
     }
 
     fn top_mut(&mut self) -> Result<&mut Level, ReaderError> {
-        self.stack.last_mut().ok_or(ReaderError::Corrupt("empty cursor stack"))
+        self.stack
+            .last_mut()
+            .ok_or(ReaderError::Corrupt("empty cursor stack"))
     }
 
     /// Descend from the current stack to the leftmost leaf under the child
@@ -89,7 +107,9 @@ impl<'a> Cursor<'a> {
                     page::parse_table_interior_cell(bytes, off)?.0
                 }
             } else {
-                top.header.right_child.ok_or(ReaderError::Corrupt("no right child"))?
+                top.header
+                    .right_child
+                    .ok_or(ReaderError::Corrupt("no right child"))?
             };
         }
     }
@@ -120,7 +140,10 @@ impl<'a> Cursor<'a> {
                 return Ok(Step::Moved);
             }
             self.top_mut()?.cell = top.header.ncells;
-            pgno = top.header.right_child.ok_or(ReaderError::Corrupt("no right child"))?;
+            pgno = top
+                .header
+                .right_child
+                .ok_or(ReaderError::Corrupt("no right child"))?;
         }
     }
 
@@ -139,7 +162,11 @@ impl<'a> Cursor<'a> {
         loop {
             {
                 let top = *self.top()?;
-                let next_idx = if backward { top.cell.wrapping_sub(1) } else { top.cell + 1 };
+                let next_idx = if backward {
+                    top.cell.wrapping_sub(1)
+                } else {
+                    top.cell + 1
+                };
                 let has = if backward {
                     next_idx != usize::MAX
                 } else {
@@ -168,14 +195,21 @@ impl<'a> Cursor<'a> {
                     let (bytes, _) = self.page(parent_snapshot.pgno)?;
                     if parent_snapshot.header.kind.is_interior() {
                         let child = if parent_snapshot.cell < parent_snapshot.header.ncells {
-                            let off = page::cell_offset(bytes, &parent_snapshot.header, parent_snapshot.cell)?;
+                            let off = page::cell_offset(
+                                bytes,
+                                &parent_snapshot.header,
+                                parent_snapshot.cell,
+                            )?;
                             if self.index {
                                 page::parse_index_cell(bytes, off, true)?.0
                             } else {
                                 page::parse_table_interior_cell(bytes, off)?.0
                             }
                         } else {
-                            parent_snapshot.header.right_child.ok_or(ReaderError::Corrupt("no right child"))?
+                            parent_snapshot
+                                .header
+                                .right_child
+                                .ok_or(ReaderError::Corrupt("no right child"))?
                         };
                         // descend into the child subtree, landing on its
                         // far-side leaf (rightmost when moving backward)
@@ -192,11 +226,14 @@ impl<'a> Cursor<'a> {
                                     let off = page::cell_offset(bytes, &top.header, last_cell)?;
                                     page::parse_index_cell(bytes, off, true)?.0
                                 } else {
-                                    top.header.right_child.ok_or(ReaderError::Corrupt("no right child"))?
+                                    top.header
+                                        .right_child
+                                        .ok_or(ReaderError::Corrupt("no right child"))?
                                 };
                             } else {
                                 let n = top.header.ncells;
-                                self.top_mut()?.cell = if backward { n.saturating_sub(1) } else { 0 };
+                                self.top_mut()?.cell =
+                                    if backward { n.saturating_sub(1) } else { 0 };
                                 return Ok(Step::Moved);
                             }
                         }
@@ -222,7 +259,9 @@ impl<'a> Cursor<'a> {
                 // of the first cell with key >= rowid, else the right pointer
                 let mut lo = 0usize;
                 let mut hi = header.ncells;
-                let mut child = header.right_child.ok_or(ReaderError::Corrupt("no right child"))?;
+                let mut child = header
+                    .right_child
+                    .ok_or(ReaderError::Corrupt("no right child"))?;
                 while lo < hi {
                     let mid = (lo + hi) / 2;
                     let off = page::cell_offset(bytes, &header, mid)?;
@@ -254,7 +293,11 @@ impl<'a> Cursor<'a> {
                 if lo < header.ncells {
                     let off = page::cell_offset(bytes, &header, lo)?;
                     let cell = page::parse_table_leaf_cell(bytes, &header, off)?;
-                    return Ok(if cell.rowid == rowid { TableSeek::Found } else { TableSeek::Absent });
+                    return Ok(if cell.rowid == rowid {
+                        TableSeek::Found
+                    } else {
+                        TableSeek::Absent
+                    });
                 }
                 return Ok(TableSeek::End);
             }
@@ -294,7 +337,9 @@ impl<'a> Cursor<'a> {
             let top = *self.top()?;
             let (bytes, header) = self.page(top.pgno)?;
             if header.kind.is_interior() {
-                let mut child = header.right_child.ok_or(ReaderError::Corrupt("no right child"))?;
+                let mut child = header
+                    .right_child
+                    .ok_or(ReaderError::Corrupt("no right child"))?;
                 let mut chosen = header.ncells; // default: right pointer
                 for i in 0..header.ncells {
                     let off = page::cell_offset(bytes, &header, i)?;
@@ -343,7 +388,11 @@ fn is_interior_kind(kind: PageKind) -> bool {
 
 /// Decode the first field of an index record payload as a signed integer.
 fn index_first_int(payload: &[u8]) -> Result<i64, ReaderError> {
-    let mut fields = [crate::record::Field { serial_type: 0, offset: 0, len: 0 }; 4];
+    let mut fields = [crate::record::Field {
+        serial_type: 0,
+        offset: 0,
+        len: 0,
+    }; 4];
     let (_, n) = crate::record::decode_header(payload, &mut fields[..])
         .map_err(|_| ReaderError::Corrupt("index record header"))?;
     if n == 0 {
@@ -357,7 +406,9 @@ fn index_first_int(payload: &[u8]) -> Result<i64, ReaderError> {
         3 => Ok(i24_to_i64(b)),
         4 => Ok(i32::from_be_bytes([b[0], b[1], b[2], b[3]]) as i64),
         5 => Ok(i48_to_i64(b)),
-        6 => Ok(i64::from_be_bytes(b.try_into().map_err(|_| ReaderError::Corrupt("int6"))?)),
+        6 => Ok(i64::from_be_bytes(
+            b.try_into().map_err(|_| ReaderError::Corrupt("int6"))?,
+        )),
         8 => Ok(0),
         9 => Ok(1),
         0 => Err(ReaderError::Corrupt("NULL index key")),

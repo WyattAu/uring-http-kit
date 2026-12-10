@@ -9,10 +9,10 @@
 //! interior pages are the #1 way a naive leaf-only walk undercounts
 //! (oracle catch, 2026-11-22).
 
-use crate::page::{self, PageKind};
-use crate::record::{decode_header, Field};
-use crate::store::Store;
 use crate::ReaderError;
+use crate::page::{self, PageKind};
+use crate::record::{Field, decode_header};
+use crate::store::Store;
 
 const MAX_DEPTH: usize = 8;
 
@@ -69,7 +69,11 @@ impl<'a> IndexScan<'a> {
     }
 
     pub fn new(store: &'a Store, root: u32) -> Result<Self, ReaderError> {
-        Ok(Self { store, root, stack: Vec::with_capacity(MAX_DEPTH) })
+        Ok(Self {
+            store,
+            root,
+            stack: Vec::with_capacity(MAX_DEPTH),
+        })
     }
 
     fn push_level(&mut self, pgno: u32) -> Result<(), ReaderError> {
@@ -87,7 +91,13 @@ impl<'a> IndexScan<'a> {
             }
             _ => return Err(ReaderError::Corrupt("index scan on non-index page")),
         };
-        self.stack.push(Level { pgno, ix: 0, ncells, leaf, right });
+        self.stack.push(Level {
+            pgno,
+            ix: 0,
+            ncells,
+            leaf,
+            right,
+        });
         Ok(())
     }
 
@@ -118,8 +128,8 @@ impl<'a> IndexScan<'a> {
         } else {
             None
         };
-        let (plen, vn) =
-            crate::varint::decode(&bytes[p..]).map_err(|_| ReaderError::Corrupt("cell payload len"))?;
+        let (plen, vn) = crate::varint::decode(&bytes[p..])
+            .map_err(|_| ReaderError::Corrupt("cell payload len"))?;
         let start = p + vn;
         let usable = bytes.len();
         let max_local = ((usable - 12) * 64 / 255) - 23;
@@ -134,8 +144,13 @@ impl<'a> IndexScan<'a> {
     }
 
     fn key_of(payload: &[u8]) -> Result<i64, ReaderError> {
-        let mut f = [Field { serial_type: 0, offset: 0, len: 0 }; 4];
-        let (_, n) = decode_header(payload, &mut f).map_err(|_| ReaderError::Corrupt("index record"))?;
+        let mut f = [Field {
+            serial_type: 0,
+            offset: 0,
+            len: 0,
+        }; 4];
+        let (_, n) =
+            decode_header(payload, &mut f).map_err(|_| ReaderError::Corrupt("index record"))?;
         if n == 0 {
             return Err(ReaderError::Corrupt("empty index record"));
         }
@@ -187,7 +202,13 @@ impl<'a> IndexScan<'a> {
                 }
                 let leaf = true;
                 let right = None;
-                self.stack.push(Level { pgno, ix: chosen, ncells, leaf, right });
+                self.stack.push(Level {
+                    pgno,
+                    ix: chosen,
+                    ncells,
+                    leaf,
+                    right,
+                });
                 return Ok(());
             }
             let header_len = 12;
@@ -204,7 +225,13 @@ impl<'a> IndexScan<'a> {
                 }
             }
             let right_opt = Some(right.ok_or(ReaderError::Corrupt("no right child"))?);
-            self.stack.push(Level { pgno, ix: chosen, ncells, leaf: false, right: right_opt });
+            self.stack.push(Level {
+                pgno,
+                ix: chosen,
+                ncells,
+                leaf: false,
+                right: right_opt,
+            });
             pgno = child;
         }
     }
@@ -224,8 +251,8 @@ impl<'a> IndexScan<'a> {
         } else {
             None
         };
-        let (plen, vn) =
-            crate::varint::decode(&bytes[p..]).map_err(|_| ReaderError::Corrupt("cell payload len"))?;
+        let (plen, vn) = crate::varint::decode(&bytes[p..])
+            .map_err(|_| ReaderError::Corrupt("cell payload len"))?;
         let start = p + vn;
         let usable = bytes.len();
         let max_local = ((usable - 12) * 64 / 255) - 23;
@@ -299,10 +326,7 @@ impl<'a> IndexScan<'a> {
 
     /// Push levels down to the leftmost leaf under `pgno` and emit its first
     /// cell. An empty leaf (only possible for an empty root) yields None.
-    fn descend_leftmost_emit(
-        &mut self,
-        mut pgno: u32,
-    ) -> Result<Option<&'a [u8]>, ReaderError> {
+    fn descend_leftmost_emit(&mut self, mut pgno: u32) -> Result<Option<&'a [u8]>, ReaderError> {
         loop {
             let bytes = self.page_bytes(pgno)?;
             let h = if pgno == 1 { 100 } else { 0 };
@@ -327,7 +351,13 @@ impl<'a> IndexScan<'a> {
             let right = None;
             // cell[0] is returned as this call's entry; ix starts at 1 so the
             // next advance() emits cell[1] (invariant: ix = next-to-emit).
-            self.stack.push(Level { pgno, ix: 1, ncells, leaf, right });
+            self.stack.push(Level {
+                pgno,
+                ix: 1,
+                ncells,
+                leaf,
+                right,
+            });
             let lvl = self.stack.last().unwrap();
             return Ok(Some(self.level_payload(lvl, 0)?));
         }
@@ -340,7 +370,11 @@ impl<'a> IndexScan<'a> {
 
     /// Public (key, rowid) decode for index records (oracle diagnostics).
     pub fn key_row_pub(payload: &[u8]) -> (i64, i64) {
-        let mut f = [Field { serial_type: 0, offset: 0, len: 0 }; 8];
+        let mut f = [Field {
+            serial_type: 0,
+            offset: 0,
+            len: 0,
+        }; 8];
         let (_, n) = decode_header(payload, &mut f).unwrap_or((0, 0));
         let mut vals = [0i64; 8];
         for (i, fi) in f.iter().take(n).enumerate() {
@@ -412,5 +446,9 @@ fn be16(b: &[u8], off: usize) -> Result<usize, ReaderError> {
 fn level_pg_ptr(bytes: &[u8], pgno: u32) -> usize {
     let h = if pgno == 1 { 100 } else { 0 };
     let kind = bytes[h];
-    h + if kind == page::PAGE_INTERIOR_INDEX || kind == page::PAGE_INTERIOR_TABLE { 12 } else { 8 }
+    h + if kind == page::PAGE_INTERIOR_INDEX || kind == page::PAGE_INTERIOR_TABLE {
+        12
+    } else {
+        8
+    }
 }

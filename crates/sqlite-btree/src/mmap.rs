@@ -20,7 +20,9 @@ pub struct MappedFile {
 
 impl std::fmt::Debug for MappedFile {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("MappedFile").field("len", &self.mmap.len()).finish()
+        f.debug_struct("MappedFile")
+            .field("len", &self.mmap.len())
+            .finish()
     }
 }
 

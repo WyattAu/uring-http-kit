@@ -8,7 +8,7 @@
 
 use rusqlite::Connection;
 use sqlite_btree::btree::{Cursor, Step, TableSeek};
-use sqlite_btree::record::{decode_header, Field};
+use sqlite_btree::record::{Field, decode_header};
 use sqlite_btree::store::Store;
 
 const SCHEMA: &str = r#"
@@ -44,7 +44,11 @@ fn roots_of(conn: &Connection) -> Roots {
         .prepare("SELECT name, rootpage FROM sqlite_schema WHERE name IN ('users','posts','likes_post_id_idx')")
         .unwrap();
     let mut rows = st.query([]).unwrap();
-    let mut roots = Roots { users: 0, posts: 0, likes_idx: 0 };
+    let mut roots = Roots {
+        users: 0,
+        posts: 0,
+        likes_idx: 0,
+    };
     while let Some(r) = rows.next().unwrap() {
         let name: String = r.get(0).unwrap();
         let page: i64 = r.get(1).unwrap();
@@ -99,17 +103,23 @@ fn reader_agrees_with_sqlite() -> Result<(), Box<dyn std::error::Error>> {
 
     // seed: 200 users, 1000 posts, ~800 likes with skewed like distribution
     {
-        let mut ins_u = conn.prepare("INSERT INTO users (username) VALUES (?1)").unwrap();
+        let mut ins_u = conn
+            .prepare("INSERT INTO users (username) VALUES (?1)")
+            .unwrap();
         for i in 0..200usize {
             ins_u.execute([format!("user{i}")]).unwrap();
         }
-        let mut ins_p = conn.prepare("INSERT INTO posts (user_id, body) VALUES (?1, ?2)").unwrap();
+        let mut ins_p = conn
+            .prepare("INSERT INTO posts (user_id, body) VALUES (?1, ?2)")
+            .unwrap();
         for i in 0..1000usize {
             let user = (i * 37 + 11) % 200 + 1;
             let body = format!("post body {i} with some content");
             ins_p.execute(rusqlite::params![user, body]).unwrap();
         }
-        let mut ins_l = conn.prepare("INSERT OR IGNORE INTO likes (user_id, post_id) VALUES (?1, ?2)").unwrap();
+        let mut ins_l = conn
+            .prepare("INSERT OR IGNORE INTO likes (user_id, post_id) VALUES (?1, ?2)")
+            .unwrap();
         for i in 0..800usize {
             let post = (i * 53 + 7) % 1000 + 1;
             let user = (i * 91 + 3) % 200 + 1;
@@ -119,18 +129,29 @@ fn reader_agrees_with_sqlite() -> Result<(), Box<dyn std::error::Error>> {
 
     let roots = roots_of(&conn);
     {
-        use std::io::Read as _; use memmap2::Mmap as _MmapMarker;
+        use memmap2::Mmap as _MmapMarker;
+        use std::io::Read as _;
         let mut f = std::fs::File::open(&db_path).unwrap();
         let mut h = vec![0u8; 100];
         f.read_exact(&mut h).unwrap();
-        eprintln!("hdr ps={} enc={:?}", u16::from_be_bytes([h[16], h[17]]), &h[56..60]);
+        eprintln!(
+            "hdr ps={} enc={:?}",
+            u16::from_be_bytes([h[16], h[17]]),
+            &h[56..60]
+        );
         let m = unsafe { memmap2::Mmap::map(&std::fs::File::open(&db_path).unwrap()).unwrap() };
         eprintln!("mmap enc={:?}", &m[56..60]);
     }
     let mut store = Store::open(&db_path).expect("store opens");
     {
-        let wl = std::fs::metadata(dir.join("oracle.db-wal")).map(|m| m.len()).unwrap_or(0);
-        eprintln!("at open: snap={} wal_len={wl} db_len={}", store.snapshot(), std::fs::metadata(&db_path).map(|m| m.len()).unwrap_or(0));
+        let wl = std::fs::metadata(dir.join("oracle.db-wal"))
+            .map(|m| m.len())
+            .unwrap_or(0);
+        eprintln!(
+            "at open: snap={} wal_len={wl} db_len={}",
+            store.snapshot(),
+            std::fs::metadata(&db_path).map(|m| m.len()).unwrap_or(0)
+        );
     }
 
     // deterministic pseudo-random driver
@@ -147,14 +168,20 @@ fn reader_agrees_with_sqlite() -> Result<(), Box<dyn std::error::Error>> {
         let new_posts: u64 = rng() % 20;
         let new_likes: u64 = rng() % 40;
         {
-            let mut ins_p = conn.prepare("INSERT INTO posts (user_id, body) VALUES (?1, ?2)").unwrap();
+            let mut ins_p = conn
+                .prepare("INSERT INTO posts (user_id, body) VALUES (?1, ?2)")
+                .unwrap();
             for _ in 0..new_posts {
                 let user = (rng() % 200) as i64 + 1;
                 let body = format!("round {round} body {}", rng() % 1000);
                 ins_p.execute(rusqlite::params![user, body]).unwrap();
             }
-            let max_post: i64 = conn.query_row("SELECT COALESCE(MAX(id),0) FROM posts", [], |r| r.get(0)).unwrap();
-            let mut ins_l = conn.prepare("INSERT OR IGNORE INTO likes (user_id, post_id) VALUES (?1, ?2)").unwrap();
+            let max_post: i64 = conn
+                .query_row("SELECT COALESCE(MAX(id),0) FROM posts", [], |r| r.get(0))
+                .unwrap();
+            let mut ins_l = conn
+                .prepare("INSERT OR IGNORE INTO likes (user_id, post_id) VALUES (?1, ?2)")
+                .unwrap();
             for _ in 0..new_likes {
                 let post = (rng() % max_post as u64) as i64 + 1;
                 let user = (rng() % 200) as i64 + 1;
@@ -172,15 +199,30 @@ fn reader_agrees_with_sqlite() -> Result<(), Box<dyn std::error::Error>> {
                 .query_row(
                     "SELECT user_id, body, created_at FROM posts WHERE id = ?1",
                     [id],
-                    |r| Ok((r.get::<_, i64>(0).unwrap(), r.get::<_, String>(1).unwrap(), r.get::<_, String>(2).unwrap())),
+                    |r| {
+                        Ok((
+                            r.get::<_, i64>(0).unwrap(),
+                            r.get::<_, String>(1).unwrap(),
+                            r.get::<_, String>(2).unwrap(),
+                        ))
+                    },
                 )
                 .ok();
             let store_state = format!("snap={} pages_dbg={store:?}", store.snapshot());
             let mut cur = Cursor::table(&store, roots.posts).unwrap();
-            let ours = match cur.table_seek(id).map_err(|e| panic!("seek id {id}: {e:?} round {round} state {store_state}"))? {
+            let ours = match cur
+                .table_seek(id)
+                .map_err(|e| panic!("seek id {id}: {e:?} round {round} state {store_state}"))?
+            {
                 TableSeek::Found => {
-                    let p = cur.payload().map_err(|e| panic!("payload id {id}: {e:?}"))?;
-                    let mut f = [Field { serial_type: 0, offset: 0, len: 0 }; 8];
+                    let p = cur
+                        .payload()
+                        .map_err(|e| panic!("payload id {id}: {e:?}"))?;
+                    let mut f = [Field {
+                        serial_type: 0,
+                        offset: 0,
+                        len: 0,
+                    }; 8];
                     let (_, _nfields) = decode_header(p, &mut f).unwrap();
                     // posts record: (id=NULL [rowid alias], user_id, body, created_at)
                     // SQLite stores NULL in the record slot of an INTEGER
@@ -192,14 +234,19 @@ fn reader_agrees_with_sqlite() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 _ => None,
             };
-            assert_eq!(ours, theirs, "table seek mismatch for id {id} round {round}");
+            assert_eq!(
+                ours, theirs,
+                "table seek mismatch for id {id} round {round}"
+            );
         }
 
         // -- compare like counts --
         for _ in 0..30 {
             let id = (rng() % (1000 + round * 20 + 5)) as i64 + 1;
             let theirs: i64 = conn
-                .query_row("SELECT COUNT(*) FROM likes WHERE post_id = ?1", [id], |r| r.get(0))
+                .query_row("SELECT COUNT(*) FROM likes WHERE post_id = ?1", [id], |r| {
+                    r.get(0)
+                })
                 .unwrap();
             let mut scan = sqlite_btree::scan::IndexScan::new(&store, roots.likes_idx).unwrap();
             let ours = scan.count_prefix(id).unwrap();
@@ -210,39 +257,65 @@ fn reader_agrees_with_sqlite() -> Result<(), Box<dyn std::error::Error>> {
                 for _ in 0..160 {
                     match dbg.advance().unwrap() {
                         Some(p) => ks.push(sqlite_btree::scan::IndexScan::key_of_pub(p)),
-                        None => { ks.push(i64::MIN); break; }
+                        None => {
+                            ks.push(i64::MIN);
+                            break;
+                        }
                     }
                 }
                 panic!("dump keys around {id}: {ks:?} ours_count={ours}");
             }
             if ours != theirs {
                 store.refresh().unwrap();
-                let mut scan2 = sqlite_btree::scan::IndexScan::new(&store, roots.likes_idx).unwrap();
+                let mut scan2 =
+                    sqlite_btree::scan::IndexScan::new(&store, roots.likes_idx).unwrap();
                 let recount = scan2.count_prefix(id).unwrap();
-                let mut scan3 = sqlite_btree::scan::IndexScan::new(&store, roots.likes_idx).unwrap();
+                let mut scan3 =
+                    sqlite_btree::scan::IndexScan::new(&store, roots.likes_idx).unwrap();
                 scan3.lower_bound(500).unwrap();
                 let mut ours_ks = Vec::new();
                 while let Some(p) = scan3.advance().unwrap() {
                     let k = sqlite_btree::scan::IndexScan::key_of_pub(p);
-                    if k > 510 { break; }
+                    if k > 510 {
+                        break;
+                    }
                     ours_ks.push(k);
                 }
-                panic!("like count mismatch id {id} round {round}: ours={ours} theirs={theirs} recount={recount} ours_500_510={ours_ks:?} snap={}", store.snapshot());
+                panic!(
+                    "like count mismatch id {id} round {round}: ours={ours} theirs={theirs} recount={recount} ours_500_510={ours_ks:?} snap={}",
+                    store.snapshot()
+                );
             }
         }
 
         // -- compare feed head (backward walk over posts) --
         {
-            let wl = std::fs::metadata(dir.join("oracle.db-wal")).map(|m| m.len()).unwrap_or(0);
-            eprintln!("round {round} post-refresh: snap={} wal_len={wl} db_len={}", store.snapshot(), std::fs::metadata(&db_path).map(|m| m.len()).unwrap_or(0));
-            let wl = std::fs::metadata(dir.join("oracle.db-wal")).map(|m| m.len()).unwrap_or(0);
+            let wl = std::fs::metadata(dir.join("oracle.db-wal"))
+                .map(|m| m.len())
+                .unwrap_or(0);
+            eprintln!(
+                "round {round} post-refresh: snap={} wal_len={wl} db_len={}",
+                store.snapshot(),
+                std::fs::metadata(&db_path).map(|m| m.len()).unwrap_or(0)
+            );
+            let wl = std::fs::metadata(dir.join("oracle.db-wal"))
+                .map(|m| m.len())
+                .unwrap_or(0);
             let mut wf = std::fs::File::open(dir.join("oracle.db-wal")).unwrap();
             let mut wh = [0u8; 32];
             use std::io::Read as _;
             let _ = wf.read_exact(&mut wh);
-            let ac: i64 = conn.query_row("PRAGMA wal_autocheckpoint", [], |r| r.get(0)).unwrap_or(-1);
-            let jm: String = conn.query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap_or("?".into());
-            eprintln!("round {round} after refresh: snap={} wal_len={wl} hdr_salt1={} ac={ac} jm={jm}", store.snapshot(), u32::from_be_bytes([wh[16], wh[17], wh[18], wh[19]]));
+            let ac: i64 = conn
+                .query_row("PRAGMA wal_autocheckpoint", [], |r| r.get(0))
+                .unwrap_or(-1);
+            let jm: String = conn
+                .query_row("PRAGMA journal_mode", [], |r| r.get(0))
+                .unwrap_or("?".into());
+            eprintln!(
+                "round {round} after refresh: snap={} wal_len={wl} hdr_salt1={} ac={ac} jm={jm}",
+                store.snapshot(),
+                u32::from_be_bytes([wh[16], wh[17], wh[18], wh[19]])
+            );
             let theirs: Vec<i64> = {
                 let mut st = conn
                     .prepare("SELECT id FROM posts ORDER BY created_at DESC, id DESC LIMIT 20")
@@ -273,7 +346,8 @@ fn reader_agrees_with_sqlite() -> Result<(), Box<dyn std::error::Error>> {
 
         // -- checkpoint round: every 3rd round, truncate the WAL and re-check --
         if round % 3 == 2 {
-            conn.pragma_update(None, "wal_checkpoint", "TRUNCATE").unwrap();
+            conn.pragma_update(None, "wal_checkpoint", "TRUNCATE")
+                .unwrap();
             store.refresh().unwrap();
             let theirs: Vec<i64> = {
                 let mut st = conn
@@ -303,11 +377,9 @@ fn reader_agrees_with_sqlite() -> Result<(), Box<dyn std::error::Error>> {
     // real-scale validation: the actual challenge seed, read-only
     if let Ok(seed_path) = std::env::var("ORACLE_SEED") {
         let mut store = Store::open(&seed_path).expect("seed store opens");
-        let conn = Connection::open_with_flags(
-            &seed_path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-        )
-        .unwrap();
+        let conn =
+            Connection::open_with_flags(&seed_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+                .unwrap();
         let roots = roots_of(&conn);
         // feed head
         let theirs: Vec<i64> = {
@@ -354,7 +426,9 @@ fn reader_agrees_with_sqlite() -> Result<(), Box<dyn std::error::Error>> {
             let mut scan = sqlite_btree::scan::IndexScan::new(&store, roots.likes_idx).unwrap();
             let ours = scan.count_prefix(id).unwrap();
             let theirs: i64 = conn
-                .query_row("SELECT COUNT(*) FROM likes WHERE post_id = ?1", [id], |r| r.get(0))
+                .query_row("SELECT COUNT(*) FROM likes WHERE post_id = ?1", [id], |r| {
+                    r.get(0)
+                })
                 .unwrap();
             if ours != theirs {
                 let mut dbg = sqlite_btree::scan::IndexScan::new(&store, roots.likes_idx).unwrap();
@@ -363,7 +437,10 @@ fn reader_agrees_with_sqlite() -> Result<(), Box<dyn std::error::Error>> {
                 for _ in 0..140 {
                     match dbg.advance().unwrap() {
                         Some(p) => ks.push(sqlite_btree::scan::IndexScan::key_row_pub(p)),
-                        None => { ks.push((i64::MIN, i64::MIN)); break; }
+                        None => {
+                            ks.push((i64::MIN, i64::MIN));
+                            break;
+                        }
                     }
                 }
                 let their_rows: Vec<(i64, i64)> = {
@@ -389,5 +466,6 @@ fn reader_agrees_with_sqlite() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn theirs_len(conn: &Connection) -> usize {
-    conn.query_row("SELECT COUNT(*) FROM posts", [], |r| r.get::<_, i64>(0)).unwrap() as usize
+    conn.query_row("SELECT COUNT(*) FROM posts", [], |r| r.get::<_, i64>(0))
+        .unwrap() as usize
 }

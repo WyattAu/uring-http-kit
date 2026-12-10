@@ -2,6 +2,12 @@
 # sqlite-btree, feed-server are published). Tier b until coverage is
 # measured; miri is off because the io_uring path makes real syscalls,
 # which miri cannot emulate.
+#
+# Known pre-existing red (2026-12-10): server/src/shim_reader.rs calls
+# BtreeConn::asc_int_cursor, which does not exist yet (commit e892996,
+# "wip: the session-end state"), so feed-server does not compile. The
+# check/test/clippy/coverage jobs stay red until that WIP lands; the
+# published crates (uring-http, sqlite-btree) still compile.
 name: CI
 
 on:
@@ -25,3 +31,6 @@ jobs:
     with:
       tier: b
       all-features: true
+      # sqlite-ffi is dropped from cargo-semver-checks' generated
+      # baseline manifest, so the tool cannot parse it.
+      semver-exclude: sqlite-ffi

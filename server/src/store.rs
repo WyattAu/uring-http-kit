@@ -53,14 +53,24 @@ impl Store {
     /// on mismatch — the reader decodes fixed column orders).
     pub fn open(path: &str, jwt_secret: &str) -> Result<Self, String> {
         let writer = Connection::open(path).map_err(|e| e.to_string())?;
-        writer.pragma_update(None, "journal_mode", "WAL").map_err(|e| e.to_string())?;
-        writer.pragma_update(None, "synchronous", "NORMAL").map_err(|e| e.to_string())?;
-        writer.pragma_update(None, "wal_autocheckpoint", 0).map_err(|e| e.to_string())?;
+        writer
+            .pragma_update(None, "journal_mode", "WAL")
+            .map_err(|e| e.to_string())?;
+        writer
+            .pragma_update(None, "synchronous", "NORMAL")
+            .map_err(|e| e.to_string())?;
+        writer
+            .pragma_update(None, "wal_autocheckpoint", 0)
+            .map_err(|e| e.to_string())?;
         // the shim's read txn holds a WAL read-mark across passes; the
         // writer's lock attempts must retry (not insta-BUSY) — the 500s
         // under load were exactly this
-        writer.pragma_update(None, "busy_timeout", 5000).map_err(|e| e.to_string())?;
-        writer.pragma_update(None, "temp_store", "MEMORY").map_err(|e| e.to_string())?;
+        writer
+            .pragma_update(None, "busy_timeout", 5000)
+            .map_err(|e| e.to_string())?;
+        writer
+            .pragma_update(None, "temp_store", "MEMORY")
+            .map_err(|e| e.to_string())?;
 
         // layout verification: column order must match what the reader decodes
         let expect: &[(&str, &str)] = &[
@@ -80,11 +90,19 @@ impl Store {
                 got.push_str(&name);
             }
             if got != *want {
-                return Err(format!("layout mismatch for {table}: got [{got}] want [{want}]"));
+                return Err(format!(
+                    "layout mismatch for {table}: got [{got}] want [{want}]"
+                ));
             }
         }
 
-        let mut roots = Roots { users: 0, posts: 0, likes_idx: 0, posts_created_idx: 0, posts_user_idx: 0 };
+        let mut roots = Roots {
+            users: 0,
+            posts: 0,
+            likes_idx: 0,
+            posts_created_idx: 0,
+            posts_user_idx: 0,
+        };
         {
             let mut st = writer
                 .prepare("SELECT name, rootpage FROM sqlite_schema WHERE name IN ('users','posts','likes_post_id_idx','posts_created_at_id_idx','posts_user_id_idx')")
@@ -179,9 +197,7 @@ impl Store {
     }
 
     pub fn health_db(&self) -> bool {
-        self.writer
-            .query_row("SELECT 1", [], |_| Ok(()))
-            .is_ok()
+        self.writer.query_row("SELECT 1", [], |_| Ok(())).is_ok()
     }
 
     pub fn uptime_s(&self) -> u64 {

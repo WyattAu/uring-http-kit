@@ -239,7 +239,10 @@ mod tests {
         };
         let (n, s) = roundtrip(&p);
         assert_eq!(n, post_json_len(&p));
-        assert!(s.contains(r#""id":-12,"#) && s.contains(r#""like_count":-1}"#), "{s}");
+        assert!(
+            s.contains(r#""id":-12,"#) && s.contains(r#""like_count":-1}"#),
+            "{s}"
+        );
     }
 
     #[test]
@@ -259,15 +262,30 @@ mod tests {
     #[test]
     fn feed_wrapper_length_matches_write() {
         let posts = [
-            PostRef { id: 1, body: b"a", created_at: b"2026-01-01T00:00:00.000Z", author: b"u", like_count: 0 },
-            PostRef { id: 2, body: b"b\"c", created_at: b"2026-01-01T00:00:00.001Z", author: b"v", like_count: 3 },
+            PostRef {
+                id: 1,
+                body: b"a",
+                created_at: b"2026-01-01T00:00:00.000Z",
+                author: b"u",
+                like_count: 0,
+            },
+            PostRef {
+                id: 2,
+                body: b"b\"c",
+                created_at: b"2026-01-01T00:00:00.001Z",
+                author: b"v",
+                like_count: 3,
+            },
         ];
         let len = feed_json_len(&posts);
         let mut buf = vec![0u8; len];
         let n = write_feed_json(&mut buf, &posts);
         assert_eq!(n, len);
         let s = String::from_utf8(buf).unwrap();
-        assert!(s.starts_with(r#"{"posts":[{"id":1"#) && s.ends_with(r#""like_count":3}]}"#), "{s}");
+        assert!(
+            s.starts_with(r#"{"posts":[{"id":1"#) && s.ends_with(r#""like_count":3}]}"#),
+            "{s}"
+        );
     }
 
     #[test]

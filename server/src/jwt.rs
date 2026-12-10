@@ -15,8 +15,8 @@
 //! per request). Kept simple+correct now; swap to midstate reuse with the
 //! io_uring pass work.
 
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
 
@@ -161,7 +161,11 @@ fn json_member<'a>(obj: &'a [u8], key: &[u8]) -> Option<&'a [u8]> {
                     }
                     k += 1;
                 }
-                return if k < obj.len() { Some(&obj[vs..k]) } else { None };
+                return if k < obj.len() {
+                    Some(&obj[vs..k])
+                } else {
+                    None
+                };
             }
             // number: scan to , or }
             let vs = i;
@@ -207,7 +211,10 @@ pub fn verify(
     let header_b64 = parts.next().unwrap_or(&[]);
     let payload_b64 = parts.next().unwrap_or(&[]);
     let sig_b64 = parts.next().unwrap_or(&[]);
-    if parts.next().is_some() || header_b64.is_empty() || payload_b64.is_empty() || sig_b64.is_empty()
+    if parts.next().is_some()
+        || header_b64.is_empty()
+        || payload_b64.is_empty()
+        || sig_b64.is_empty()
     {
         return Err(JwtError::InvalidToken);
     }
@@ -249,7 +256,10 @@ pub fn verify(
     if username.is_empty() {
         return Err(JwtError::InvalidPayload);
     }
-    Ok(Claims { user_id, username: username.to_vec() })
+    Ok(Claims {
+        user_id,
+        username: username.to_vec(),
+    })
 }
 
 #[cfg(test)]
@@ -259,10 +269,12 @@ mod tests {
     // Minimal deterministic HS256 token builder for tests (mirrors seed tokens).
     fn make_token(header: &str, payload: &str, secret: &[u8]) -> String {
         let b64 = |b: &[u8]| -> String {
-            const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+            const T: &[u8; 64] =
+                b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
             let mut s = String::new();
             for c in b.chunks(3) {
-                let n = ((c[0] as u32) << 16) | ((*c.get(1).unwrap_or(&0) as u32) << 8)
+                let n = ((c[0] as u32) << 16)
+                    | ((*c.get(1).unwrap_or(&0) as u32) << 8)
                     | (*c.get(2).unwrap_or(&0) as u32);
                 s.push(T[(n >> 18) as usize & 63] as char);
                 s.push(T[(n >> 12) as usize & 63] as char);
@@ -284,26 +296,40 @@ mod tests {
     const SECRET: &[u8] = b"twelve-dollar-challenge";
 
     fn valid_payload(exp: i64) -> String {
-        r#"{"sub":"123","username":"wyatt","iat":1700000000,"exp":"#.to_owned() + &exp.to_string() + "}"
+        r#"{"sub":"123","username":"wyatt","iat":1700000000,"exp":"#.to_owned()
+            + &exp.to_string()
+            + "}"
     }
 
     #[test]
     fn valid_token_verifies() {
         let mac = test_mac();
-        let t = make_token(r#"{"alg":"HS256","typ":"JWT"}"#, &valid_payload(9_999_999_999), SECRET);
+        let t = make_token(
+            r#"{"alg":"HS256","typ":"JWT"}"#,
+            &valid_payload(9_999_999_999),
+            SECRET,
+        );
         let c = verify(Some(format!("Bearer {t}").as_bytes()), &mac, 1_700_000_100).unwrap();
         assert_eq!(c.user_id, 123);
         assert_eq!(c.username, b"wyatt".to_vec());
     }
 
-    fn test_mac() -> KeyedMac { KeyedMac::new(SECRET) }
+    fn test_mac() -> KeyedMac {
+        KeyedMac::new(SECRET)
+    }
 
     #[test]
     fn missing_or_wrong_prefix() {
         let mac = test_mac();
         assert_eq!(verify(None, &mac, 0), Err(JwtError::MissingBearer));
-        assert_eq!(verify(Some(b"Basic abc"), &mac, 0), Err(JwtError::MissingBearer));
-        assert_eq!(verify(Some(b"Bearer"), &mac, 0), Err(JwtError::MissingBearer));
+        assert_eq!(
+            verify(Some(b"Basic abc"), &mac, 0),
+            Err(JwtError::MissingBearer)
+        );
+        assert_eq!(
+            verify(Some(b"Bearer"), &mac, 0),
+            Err(JwtError::MissingBearer)
+        );
     }
 
     #[test]
@@ -321,34 +347,73 @@ mod tests {
     fn wrong_alg_rejected() {
         let mac = test_mac();
         let t = make_token(r#"{"alg":"HS512"}"#, &valid_payload(9_999_999_999), SECRET);
-        assert_eq!(verify(Some(format!("Bearer {t}").as_bytes()), &mac, 0), Err(JwtError::InvalidToken));
+        assert_eq!(
+            verify(Some(format!("Bearer {t}").as_bytes()), &mac, 0),
+            Err(JwtError::InvalidToken)
+        );
     }
 
     #[test]
     fn expired_rejected() {
         let mac = test_mac();
         let t = make_token(r#"{"alg":"HS256"}"#, &valid_payload(1_700_000_000), SECRET);
-        assert_eq!(verify(Some(format!("Bearer {t}").as_bytes()), &mac, 1_700_000_000), Err(JwtError::InvalidToken));
+        assert_eq!(
+            verify(Some(format!("Bearer {t}").as_bytes()), &mac, 1_700_000_000),
+            Err(JwtError::InvalidToken)
+        );
     }
 
     #[test]
     fn bad_sub_or_username_payload_row() {
         let mac = test_mac();
-        let t = make_token(r#"{"alg":"HS256"}"#, r#"{"sub":"abc","username":"w","exp":9999999999}"#, SECRET);
-        assert_eq!(verify(Some(format!("Bearer {t}").as_bytes()), &mac, 0), Err(JwtError::InvalidPayload));
-        let t = make_token(r#"{"alg":"HS256"}"#, r#"{"sub":"0","username":"w","exp":9999999999}"#, SECRET);
-        assert_eq!(verify(Some(format!("Bearer {t}").as_bytes()), &mac, 0), Err(JwtError::InvalidPayload));
-        let t = make_token(r#"{"alg":"HS256"}"#, r#"{"sub":"5","exp":9999999999}"#, SECRET);
-        assert_eq!(verify(Some(format!("Bearer {t}").as_bytes()), &mac, 0), Err(JwtError::InvalidPayload));
+        let t = make_token(
+            r#"{"alg":"HS256"}"#,
+            r#"{"sub":"abc","username":"w","exp":9999999999}"#,
+            SECRET,
+        );
+        assert_eq!(
+            verify(Some(format!("Bearer {t}").as_bytes()), &mac, 0),
+            Err(JwtError::InvalidPayload)
+        );
+        let t = make_token(
+            r#"{"alg":"HS256"}"#,
+            r#"{"sub":"0","username":"w","exp":9999999999}"#,
+            SECRET,
+        );
+        assert_eq!(
+            verify(Some(format!("Bearer {t}").as_bytes()), &mac, 0),
+            Err(JwtError::InvalidPayload)
+        );
+        let t = make_token(
+            r#"{"alg":"HS256"}"#,
+            r#"{"sub":"5","exp":9999999999}"#,
+            SECRET,
+        );
+        assert_eq!(
+            verify(Some(format!("Bearer {t}").as_bytes()), &mac, 0),
+            Err(JwtError::InvalidPayload)
+        );
     }
 
     #[test]
     fn malformed_tokens_invalid_row() {
         let mac = test_mac();
-        assert_eq!(verify(Some(b"Bearer a.b"), &mac, 0), Err(JwtError::InvalidToken));
-        assert_eq!(verify(Some(b"Bearer !.x.y"), &mac, 0), Err(JwtError::InvalidToken));
-        assert_eq!(verify(Some(b"Bearer a.b.c.d"), &mac, 0), Err(JwtError::InvalidToken));
-        assert_eq!(verify(Some(b"Bearer AA.AA.AA"), &mac, 0), Err(JwtError::InvalidToken)); // sig len != 32
+        assert_eq!(
+            verify(Some(b"Bearer a.b"), &mac, 0),
+            Err(JwtError::InvalidToken)
+        );
+        assert_eq!(
+            verify(Some(b"Bearer !.x.y"), &mac, 0),
+            Err(JwtError::InvalidToken)
+        );
+        assert_eq!(
+            verify(Some(b"Bearer a.b.c.d"), &mac, 0),
+            Err(JwtError::InvalidToken)
+        );
+        assert_eq!(
+            verify(Some(b"Bearer AA.AA.AA"), &mac, 0),
+            Err(JwtError::InvalidToken)
+        ); // sig len != 32
     }
 
     #[test]

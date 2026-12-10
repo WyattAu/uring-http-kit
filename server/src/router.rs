@@ -137,11 +137,26 @@ mod tests {
 
     #[test]
     fn known_routes() {
-        assert!(matches!(route("GET /health HTTP/1.1\r\n\r\n"), Dispatch::Route(Route::Health, _)));
-        assert!(matches!(route("GET /feed HTTP/1.1\r\n\r\n"), Dispatch::Route(Route::Feed, _)));
-        assert!(matches!(route("GET /posts/42 HTTP/1.1\r\n\r\n"), Dispatch::Route(Route::PostGet, _)));
-        assert!(matches!(route("POST /posts HTTP/1.1\r\n\r\n"), Dispatch::Route(Route::PostCreate, _)));
-        assert!(matches!(route("POST /posts/42/like HTTP/1.1\r\n\r\n"), Dispatch::Route(Route::PostLike, _)));
+        assert!(matches!(
+            route("GET /health HTTP/1.1\r\n\r\n"),
+            Dispatch::Route(Route::Health, _)
+        ));
+        assert!(matches!(
+            route("GET /feed HTTP/1.1\r\n\r\n"),
+            Dispatch::Route(Route::Feed, _)
+        ));
+        assert!(matches!(
+            route("GET /posts/42 HTTP/1.1\r\n\r\n"),
+            Dispatch::Route(Route::PostGet, _)
+        ));
+        assert!(matches!(
+            route("POST /posts HTTP/1.1\r\n\r\n"),
+            Dispatch::Route(Route::PostCreate, _)
+        ));
+        assert!(matches!(
+            route("POST /posts/42/like HTTP/1.1\r\n\r\n"),
+            Dispatch::Route(Route::PostLike, _)
+        ));
     }
 
     #[test]
@@ -155,9 +170,21 @@ mod tests {
 
     #[test]
     fn unknown_paths_and_methods() {
-        assert_eq!(route("GET /metrics HTTP/1.1\r\n\r\n"), Dispatch::Error(errors::NOT_FOUND));
-        assert_eq!(route("PUT /posts HTTP/1.1\r\n\r\n"), Dispatch::Error(errors::NOT_FOUND));
-        assert_eq!(route("POST /posts/42 HTTP/1.1\r\n\r\n"), Dispatch::Error(errors::NOT_FOUND));
-        assert_eq!(route("GET /posts/42/like HTTP/1.1\r\n\r\n"), Dispatch::Error(errors::NOT_FOUND));
+        assert_eq!(
+            route("GET /metrics HTTP/1.1\r\n\r\n"),
+            Dispatch::Error(errors::NOT_FOUND)
+        );
+        assert_eq!(
+            route("PUT /posts HTTP/1.1\r\n\r\n"),
+            Dispatch::Error(errors::NOT_FOUND)
+        );
+        assert_eq!(
+            route("POST /posts/42 HTTP/1.1\r\n\r\n"),
+            Dispatch::Error(errors::NOT_FOUND)
+        );
+        assert_eq!(
+            route("GET /posts/42/like HTTP/1.1\r\n\r\n"),
+            Dispatch::Error(errors::NOT_FOUND)
+        );
     }
 }

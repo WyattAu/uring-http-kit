@@ -17,6 +17,11 @@ impl Config {
         let host = std::env::var("HOST").unwrap_or_else(|_| "0.0.0.0".into());
         let port = std::env::var("PORT").unwrap_or_else(|_| "80".into());
         let port: u16 = port.parse().map_err(|e| format!("PORT invalid: {e}"))?;
-        Ok(Self { sqlite_path, jwt_secret, host, port })
+        Ok(Self {
+            sqlite_path,
+            jwt_secret,
+            host,
+            port,
+        })
     }
 }

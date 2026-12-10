@@ -90,12 +90,21 @@ pub fn parse(buf: &[u8]) -> Result<Request<'_>, ParseError> {
         let line = strip_cr(&buf[pos..pos + nl]);
         pos += nl + 1;
         if line.is_empty() {
-            return Ok(Request { method, target, authorization, content_length, body_start: pos });
+            return Ok(Request {
+                method,
+                target,
+                authorization,
+                content_length,
+                body_start: pos,
+            });
         }
         if line.len() > MAX_HEADER_LINE {
             return Err(ParseError::HeaderTooLong);
         }
-        let colon = line.iter().position(|&b| b == b':').ok_or(ParseError::BadRequestLine)?;
+        let colon = line
+            .iter()
+            .position(|&b| b == b':')
+            .ok_or(ParseError::BadRequestLine)?;
         let name = &line[..colon];
         let mut value = &line[colon + 1..];
         while matches!(value.first(), Some(&b' ') | Some(&b'\t')) {
@@ -164,7 +173,10 @@ mod tests {
 
     #[test]
     fn incomplete_head() {
-        assert_eq!(parse(b"GET /feed HTTP/1.1\r\nHost: x"), Err(ParseError::Incomplete));
+        assert_eq!(
+            parse(b"GET /feed HTTP/1.1\r\nHost: x"),
+            Err(ParseError::Incomplete)
+        );
         assert_eq!(parse(b""), Err(ParseError::Incomplete));
     }
 
@@ -172,8 +184,8 @@ mod tests {
     fn malformed_requests_never_panic() {
         for bad in [
             "GET  HTTP/1.1\r\n\r\n",         // double space -> empty target part
-            "GET /a/b HTTP/2.9\r\n\r\n",   // bad version
-            "GET noslash HTTP/1.1\r\n\r\n", // bad target
+            "GET /a/b HTTP/2.9\r\n\r\n",     // bad version
+            "GET noslash HTTP/1.1\r\n\r\n",  // bad target
             "GET /x HTTP/1.1 extra\r\n\r\n", // 4 parts
             "GET /x HTTP/1.1\r\nNoColon\r\n\r\n",
             "GET /x HTTP/1.1\r\nContent-Length: 12a\r\n\r\n",

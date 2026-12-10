@@ -25,15 +25,15 @@ use std::net::SocketAddr;
 use std::os::fd::{AsRawFd, RawFd};
 use std::time::Duration;
 
-use uring_http::http::{parse, ParseError};
+use uring_http::http::{ParseError, parse};
 use uring_http::json;
-use uring_kit::engine::{Engine, Cqe};
+use uring_kit::engine::{Cqe, Engine};
 use uring_kit::net;
 use uring_kit::token::{Op, Token};
 
 use crate::config::Config;
 use crate::handlers;
-use crate::router::{self, errors, Dispatch, Route};
+use crate::router::{self, Dispatch, Route, errors};
 use crate::store::Store;
 
 const RECV_BUF_SIZE: usize = 2048;
@@ -86,8 +86,15 @@ enum QueuedKind {
     Feed,
     PostGet(i64),
     /// username/body live in `Server::scratch` as (start,end) ranges
-    PostCreate { user: i64, username: (u32, u32), body: (u32, u32) },
-    PostLike { user: i64, post: i64 },
+    PostCreate {
+        user: i64,
+        username: (u32, u32),
+        body: (u32, u32),
+    },
+    PostLike {
+        user: i64,
+        post: i64,
+    },
     Error((u16, &'static str)),
 }
 
@@ -124,9 +131,8 @@ impl Server {
             single_issuer: on("URING_ISSUER"),
             defer_taskrun: on("URING_DEFER"),
         };
-        let engine =
-            uring_kit::uring::UringEngine::new_with_flags(RING_ENTRIES, None, flags)
-                .map_err(|e| format!("ring setup: {e}"))?;
+        let engine = uring_kit::uring::UringEngine::new_with_flags(RING_ENTRIES, None, flags)
+            .map_err(|e| format!("ring setup: {e}"))?;
         let addr: SocketAddr = format!("{}:{}", cfg.host, cfg.port)
             .parse()
             .map_err(|e| format!("bind addr: {e}"))?;
@@ -160,7 +166,8 @@ impl Server {
             if dbg {
                 eprintln!("loop: calling poll");
             }
-            self.engine.poll(Some(Duration::from_millis(250)), &mut cqes)?;
+            self.engine
+                .poll(Some(Duration::from_millis(250)), &mut cqes)?;
             if dbg {
                 eprintln!("poll returned: {} cqes", cqes.len());
             }
@@ -221,8 +228,12 @@ impl Server {
                     self.close_conn(generation);
                     return;
                 };
-                let Some(&fd) = self.gen_conn.get(&generation) else { return };
-                let Some(conn) = self.conns.get_mut(&fd) else { return };
+                let Some(&fd) = self.gen_conn.get(&generation) else {
+                    return;
+                };
+                let Some(conn) = self.conns.get_mut(&fd) else {
+                    return;
+                };
                 if conn.generation != generation {
                     return;
                 }
@@ -230,7 +241,9 @@ impl Server {
                 // frame in front and resends the remainder (the old path
                 // popped unconditionally — silent truncation on backpressure)
                 let mut n = n as usize;
-                let Some(front) = conn.outbox.front_mut() else { return };
+                let Some(front) = conn.outbox.front_mut() else {
+                    return;
+                };
                 let head_left = front.head.len() - front.head_off;
                 if n < head_left {
                     front.head_off += n;
@@ -252,11 +265,7 @@ impl Server {
             }
             Op::Close => {
                 // close(2) landed: free the graveyard entry now
-                if let Some(pos) = self
-                    .graveyard
-                    .iter()
-                    .position(|(t, _)| *t == cqe.token)
-                {
+                if let Some(pos) = self.graveyard.iter().position(|(t, _)| *t == cqe.token) {
                     self.graveyard.swap_remove(pos);
                 }
             }
@@ -289,7 +298,9 @@ impl Server {
                 Ready { total: usize, kind: QueuedKind },
             }
             let outcome = {
-                let Some(conn) = self.conns.get(&fd) else { return };
+                let Some(conn) = self.conns.get(&fd) else {
+                    return;
+                };
                 let slice = &conn.buf[conn.consumed..];
                 if slice.is_empty() {
                     Outcome::Drained
@@ -297,8 +308,7 @@ impl Server {
                     match parse(slice) {
                         Ok(req) => {
                             let head_end = head_len(slice);
-                            let total =
-                                head_end.saturating_add(req.content_length.unwrap_or(0));
+                            let total = head_end.saturating_add(req.content_length.unwrap_or(0));
                             if total > MAX_REQUEST {
                                 Outcome::Fatal(errors::NOT_FOUND)
                             } else if slice.len() < total {
@@ -367,7 +377,11 @@ impl Server {
                     return;
                 }
                 Outcome::Ready { total, kind } => {
-                    self.queue.push(Queued { fd, generation, kind });
+                    self.queue.push(Queued {
+                        fd,
+                        generation,
+                        kind,
+                    });
                     if let Some(conn) = self.conns.get_mut(&fd) {
                         conn.consumed += total;
                         if conn.consumed > 32 * 1024 {
@@ -380,9 +394,12 @@ impl Server {
         }
     }
 
-
     fn queue_error(&mut self, fd: RawFd, generation: u16, err: (u16, &'static str)) {
-        self.queue.push(Queued { fd, generation, kind: QueuedKind::Error(err) });
+        self.queue.push(Queued {
+            fd,
+            generation,
+            kind: QueuedKind::Error(err),
+        });
     }
 
     fn submit_read(&mut self, fd: RawFd, generation: u16) {
@@ -412,17 +429,19 @@ impl Server {
     /// owned by the outbox and stays at a stable address until its write
     /// CQE pops it — the iov must not outlive that.
     fn submit_write_front(&mut self, fd: RawFd, generation: u16) {
-        let Some(conn) = self.conns.get(&fd) else { return };
-        let Some(front) = conn.outbox.front() else { return };
+        let Some(conn) = self.conns.get(&fd) else {
+            return;
+        };
+        let Some(front) = conn.outbox.front() else {
+            return;
+        };
         let iov = Box::new([
             libc::iovec {
-                iov_base: unsafe { front.head.as_ptr().add(front.head_off) }
-                    as *mut libc::c_void,
+                iov_base: unsafe { front.head.as_ptr().add(front.head_off) } as *mut libc::c_void,
                 iov_len: front.head.len() - front.head_off,
             },
             libc::iovec {
-                iov_base: unsafe { front.body.as_ptr().add(front.body_off) }
-                    as *mut libc::c_void,
+                iov_base: unsafe { front.body.as_ptr().add(front.body_off) } as *mut libc::c_void,
                 iov_len: front.body.len() - front.body_off,
             },
         ]);
@@ -439,8 +458,7 @@ impl Server {
             unsafe { libc::close(fd) };
             return;
         }
-        self.engine
-            .add_stream(fd, Token::new(Op::Read, 0, 0, 0));
+        self.engine.add_stream(fd, Token::new(Op::Read, 0, 0, 0));
         let generation = self.next_generation;
         self.next_generation = self.next_generation.wrapping_add(1);
         self.conns.insert(
@@ -460,8 +478,12 @@ impl Server {
     }
 
     fn close_conn(&mut self, generation: u16) {
-        let Some(&fd) = self.gen_conn.get(&generation) else { return };
-        let Some(conn) = self.conns.remove(&fd) else { return };
+        let Some(&fd) = self.gen_conn.get(&generation) else {
+            return;
+        };
+        let Some(conn) = self.conns.remove(&fd) else {
+            return;
+        };
         self.gen_conn.remove(&generation);
         // DEFERRED FREE: the conn (and its recv_buf) stays alive in the
         // graveyard until the close CQE lands; any in-flight kernel op on
@@ -511,8 +533,7 @@ impl Server {
                             // degradation ladder: fallback feed (SPEC SQL)
                             let mut b = Vec::with_capacity(6144);
                             b.extend_from_slice(b"{\"posts\":[");
-                            let feed =
-                                handlers::fallback_feed(&self.store.writer_conn(), 20);
+                            let feed = handlers::fallback_feed(&self.store.writer_conn(), 20);
                             for (i, p) in feed.iter().enumerate() {
                                 if i > 0 {
                                     b.push(b',');
@@ -539,16 +560,10 @@ impl Server {
                     let mut out = Vec::with_capacity(512);
                     match handlers::reader_post_get_emit(&self.store, *id, &mut out) {
                         Ok(true) => (200u16, out),
-                        Ok(false) => {
-                            (404u16, error_body(errors::POST_NOT_FOUND))
-                        }
+                        Ok(false) => (404u16, error_body(errors::POST_NOT_FOUND)),
                         Err(_) => {
                             self.store.note_fallback();
-                            match handlers::read_post(
-                                &self.store,
-                                &self.store.writer_conn(),
-                                *id,
-                            ) {
+                            match handlers::read_post(&self.store, &self.store.writer_conn(), *id) {
                                 Some(row) => {
                                     let author = handlers::read_username(
                                         &self.store,
@@ -577,9 +592,7 @@ impl Server {
                                     wrapped.push(b'}');
                                     (200u16, wrapped)
                                 }
-                                None => {
-                                    (404u16, error_body(errors::POST_NOT_FOUND))
-                                }
+                                None => (404u16, error_body(errors::POST_NOT_FOUND)),
                             }
                         }
                     }
@@ -593,7 +606,11 @@ impl Server {
         let _ = self.store.writer.execute_batch("BEGIN DEFERRED");
         for (i, q) in queue.iter().enumerate() {
             match &q.kind {
-                QueuedKind::PostCreate { user, username: (us, ue), body: (bs, be) } => {
+                QueuedKind::PostCreate {
+                    user,
+                    username: (us, ue),
+                    body: (bs, be),
+                } => {
                     let (us, ue) = (*us as usize, *ue as usize);
                     let (bs, be) = (*bs as usize, *be as usize);
                     // RANGE-INVALIDATION GUARD: if a queued range exceeds the
@@ -672,7 +689,10 @@ impl Server {
         let commit_ok = self.store.writer.execute_batch("COMMIT").is_ok();
         if !commit_ok {
             for (i, q) in queue.iter().enumerate() {
-                if matches!(q.kind, QueuedKind::PostCreate { .. } | QueuedKind::PostLike { .. }) {
+                if matches!(
+                    q.kind,
+                    QueuedKind::PostCreate { .. } | QueuedKind::PostLike { .. }
+                ) {
                     results[i] = (500, error_body(errors::INTERNAL));
                 }
             }
@@ -699,13 +719,7 @@ impl Server {
         self.scratch.clear();
     }
 
-    fn send_response(
-        &mut self,
-        fd: RawFd,
-        generation: u16,
-        status: u16,
-        body: &[u8],
-    ) {
+    fn send_response(&mut self, fd: RawFd, generation: u16, status: u16, body: &[u8]) {
         if status >= 400 && std::env::var_os("RESP_LOG").is_some() {
             eprintln!("resp: status={status} bytes={}", body.len());
         }
@@ -812,7 +826,6 @@ fn parse_positive(seg: &[u8]) -> Option<i64> {
     (v > 0).then_some(v)
 }
 
-
 /// Route one complete request to its queued kind. SPEC precedence enforced
 /// here: auth (401 rows) -> id parse (400) -> existence (404) -> body
 /// validation (400 rows). Username/body bytes append to `scratch`; the
@@ -833,23 +846,23 @@ fn route_kind(
         }
         Dispatch::Route(Route::PostCreate, _) => {
             // auth FIRST (SPEC precedence)
-            let (user, urange) =
-                crate::jwt::verify_scratch(req.authorization, mac, now, scratch)
-                    .map_err(router::jwt_row)?;
+            let (user, urange) = crate::jwt::verify_scratch(req.authorization, mac, now, scratch)
+                .map_err(router::jwt_row)?;
             match body_field_into(body, scratch) {
                 Err(_) => Err(errors::MALFORMED_JSON),
                 Ok(BodyExtract::Missing) => Err(errors::BODY_REQUIRED),
                 Ok(BodyExtract::TooLong) => Err(errors::BODY_TOO_LONG),
-                Ok(BodyExtract::Body(brange)) => {
-                    Ok(QueuedKind::PostCreate { user, username: urange, body: brange })
-                }
+                Ok(BodyExtract::Body(brange)) => Ok(QueuedKind::PostCreate {
+                    user,
+                    username: urange,
+                    body: brange,
+                }),
             }
         }
         Dispatch::Route(Route::PostLike, _) => {
             // auth BEFORE id parse (SPEC)
-            let (user, _) =
-                crate::jwt::verify_scratch(req.authorization, mac, now, scratch)
-                    .map_err(router::jwt_row)?;
+            let (user, _) = crate::jwt::verify_scratch(req.authorization, mac, now, scratch)
+                .map_err(router::jwt_row)?;
             let t = &req.target[7..];
             let id_seg = &t[..t.len().saturating_sub(5)];
             let post = parse_positive(id_seg).ok_or(errors::INVALID_POST_ID)?;
@@ -909,9 +922,7 @@ fn body_field_into(raw_body: &[u8], scratch: &mut Vec<u8>) -> Result<BodyExtract
                     match b {
                         b'"' => {
                             let wend = scratch.len() as u32;
-                            let t = trim_ascii(
-                                &scratch[wstart as usize..wend as usize],
-                            );
+                            let t = trim_ascii(&scratch[wstart as usize..wend as usize]);
                             if t.len() > 500 {
                                 return Ok(BodyExtract::TooLong);
                             }
@@ -921,8 +932,7 @@ fn body_field_into(raw_body: &[u8], scratch: &mut Vec<u8>) -> Result<BodyExtract
                             // t.as_ptr() - scratch.as_ptr() is ALREADY the
                             // absolute offset (double-counting wstart was the
                             // 1206>645 range panic the official gate caught)
-                            let start = (t.as_ptr() as usize)
-                                - (scratch.as_ptr() as usize);
+                            let start = (t.as_ptr() as usize) - (scratch.as_ptr() as usize);
                             let end = start + t.len();
                             return Ok(BodyExtract::Body((start as u32, end as u32)));
                         }
@@ -1008,7 +1018,11 @@ mod scratch_tests {
         match body_field_into(raw, &mut scratch) {
             Ok(BodyExtract::Body((s, e))) => {
                 let (s, e) = (s as usize, e as usize);
-                assert!(e <= scratch.len(), "range {s}..{e} past scratch len {}", scratch.len());
+                assert!(
+                    e <= scratch.len(),
+                    "range {s}..{e} past scratch len {}",
+                    scratch.len()
+                );
                 assert_eq!(&scratch[s..e], b"hello world");
                 // prior arena bytes untouched
                 assert_eq!(&scratch[..32], b"prior-bytes-from-request-one....");

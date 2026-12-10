@@ -4,8 +4,8 @@
 //! module mirrors its emission bytes exactly (SPEC exact-bytes rule).
 
 use crate::store::Roots;
+use sqlite_btree::record::{Field, decode_header};
 use sqlite_ffi::{BtreeConn, IndexCursor, TableCursor};
-use sqlite_btree::record::{decode_header, Field};
 
 pub struct ShimReader {
     pub conn: BtreeConn,
@@ -30,9 +30,16 @@ impl ShimReader {
         // the likes index is ASC (CREATE INDEX ... ON likes(post_id)):
         // the DESC KeyInfo here inverted the moveto landing — every
         // like_count came back 0 (the arjay ruling-round diagnosis)
-        let likes = conn.asc_int_cursor(roots.likes_idx)
+        let likes = conn
+            .asc_int_cursor(roots.likes_idx)
             .ok_or_else(|| "shim: likes cursor".to_string())?;
-        Ok(ShimReader { conn, posts, users, likes, txn_open: false })
+        Ok(ShimReader {
+            conn,
+            posts,
+            users,
+            likes,
+            txn_open: false,
+        })
     }
 
     /// Per-pass snapshot: end the previous read transaction and start a
@@ -127,7 +134,11 @@ pub fn feed_emit(shim: &mut ShimReader, max: usize, out: &mut Vec<u8>) -> Result
         if n < 0 {
             return Err("shim: payload read".into());
         }
-        let mut f = [Field { serial_type: 0, offset: 0, len: 0 }; 8];
+        let mut f = [Field {
+            serial_type: 0,
+            offset: 0,
+            len: 0,
+        }; 8];
         let nf = fields_of(&buf[..n as usize], &mut f)?;
         if nf < 4 || f[0].serial_type == 0 && nf != 4 {
             return Err("shim: posts record shape".into());
@@ -148,7 +159,11 @@ pub fn feed_emit(shim: &mut ShimReader, max: usize, out: &mut Vec<u8>) -> Result
         if un < 0 {
             return Err("shim: users payload read".into());
         }
-        let mut uf = [Field { serial_type: 0, offset: 0, len: 0 }; 8];
+        let mut uf = [Field {
+            serial_type: 0,
+            offset: 0,
+            len: 0,
+        }; 8];
         let unf = fields_of(&buf[..un as usize], &mut uf)?;
         if unf < 2 {
             return Err("shim: users record short".into());
@@ -200,7 +215,11 @@ fn like_count_at(shim: &mut ShimReader, post_id: i64) -> i64 {
         if n < 0 {
             break;
         }
-        let mut f = [Field { serial_type: 0, offset: 0, len: 0 }; 8];
+        let mut f = [Field {
+            serial_type: 0,
+            offset: 0,
+            len: 0,
+        }; 8];
         let Ok(nf) = fields_of(&buf[..n as usize], &mut f) else {
             break;
         };
@@ -223,11 +242,7 @@ fn like_count_at(shim: &mut ShimReader, post_id: i64) -> i64 {
 }
 
 /// Single-post fetch through the shim: seek, resolve, count, emit.
-pub fn post_get_emit(
-    shim: &mut ShimReader,
-    id: i64,
-    out: &mut Vec<u8>,
-) -> Result<bool, String> {
+pub fn post_get_emit(shim: &mut ShimReader, id: i64, out: &mut Vec<u8>) -> Result<bool, String> {
     let mut buf = [0u8; 8192];
     if !shim.posts.moveto(id) {
         return Ok(false);
@@ -240,7 +255,11 @@ pub fn post_get_emit(
     if n < 0 {
         return Err("shim: payload read".into());
     }
-    let mut f = [Field { serial_type: 0, offset: 0, len: 0 }; 8];
+    let mut f = [Field {
+        serial_type: 0,
+        offset: 0,
+        len: 0,
+    }; 8];
     let nf = fields_of(&buf[..n as usize], &mut f)?;
     if nf < 4 {
         return Err("shim: posts record shape".into());
@@ -257,7 +276,11 @@ pub fn post_get_emit(
     if un < 0 {
         return Err("shim: users payload read".into());
     }
-    let mut uf = [Field { serial_type: 0, offset: 0, len: 0 }; 8];
+    let mut uf = [Field {
+        serial_type: 0,
+        offset: 0,
+        len: 0,
+    }; 8];
     let unf = fields_of(&buf[..un as usize], &mut uf)?;
     if unf < 2 {
         return Err("shim: users record short".into());

@@ -4,27 +4,32 @@
 
 use crate::store::{PostRow, Store};
 use rusqlite::Connection;
-use sqlite_btree::btree::{Cursor, Step, TableSeek};
-use sqlite_btree::record::{decode_header, Field};
-use sqlite_btree::scan::IndexScan;
 use sqlite_btree::ReaderError;
+use sqlite_btree::btree::{Cursor, Step, TableSeek};
+use sqlite_btree::record::{Field, decode_header};
+use sqlite_btree::scan::IndexScan;
 
 const FIELDS: usize = 8;
 
 fn de_err(e: sqlite_btree::DecodeError) -> ReaderError {
     match e {
-        sqlite_btree::DecodeError::Truncated | sqlite_btree::DecodeError::VarintTooLong
+        sqlite_btree::DecodeError::Truncated
+        | sqlite_btree::DecodeError::VarintTooLong
         | sqlite_btree::DecodeError::SizeMismatch => ReaderError::Corrupt("record truncated"),
         other => ReaderError::Corrupt(match other {
             sqlite_btree::DecodeError::BadSerialType => "bad serial type",
             sqlite_btree::DecodeError::TooManyFields => "too many fields",
             _ => "record decode",
-        })
+        }),
     }
 }
 
 fn decode_fields(payload: &[u8]) -> Result<([Field; FIELDS], usize), ReaderError> {
-    let mut f = [Field { serial_type: 0, offset: 0, len: 0 }; FIELDS];
+    let mut f = [Field {
+        serial_type: 0,
+        offset: 0,
+        len: 0,
+    }; FIELDS];
     let (_, n) = decode_header(payload, &mut f).map_err(de_err)?;
     Ok((f, n))
 }
@@ -150,7 +155,12 @@ pub fn reader_post(store: &Store, id: i64) -> Result<Option<PostRow>, ReaderErro
     }
     let payload = cur.payload()?;
     let (user_id, body, created) = decode_post(payload)?;
-    Ok(Some(PostRow { id, user_id, body, created_at: created }))
+    Ok(Some(PostRow {
+        id,
+        user_id,
+        body,
+        created_at: created,
+    }))
 }
 
 /// Author username for a user_id (users table seek).
@@ -251,9 +261,13 @@ pub fn reader_post_get_emit(
     }
     let up = ucur.payload()?;
     let (uf, unf) = {
-        let mut ub = [Field { serial_type: 0, offset: 0, len: 0 }; 4];
-        let (_, un) = decode_header(up, &mut ub)
-            .map_err(|_| ReaderError::Corrupt("users record"))?;
+        let mut ub = [Field {
+            serial_type: 0,
+            offset: 0,
+            len: 0,
+        }; 4];
+        let (_, un) =
+            decode_header(up, &mut ub).map_err(|_| ReaderError::Corrupt("users record"))?;
         (ub, un)
     };
     if unf < 2 {
@@ -357,11 +371,9 @@ pub fn insert_post(conn: &Connection, user_id: i64, body: &[u8]) -> Result<(i64,
     .map_err(|e| e.to_string())?;
     let id = conn.last_insert_rowid();
     let created: Vec<u8> = conn
-        .query_row(
-            "SELECT created_at FROM posts WHERE id = ?1",
-            [id],
-            |r| r.get::<_, String>(0),
-        )
+        .query_row("SELECT created_at FROM posts WHERE id = ?1", [id], |r| {
+            r.get::<_, String>(0)
+        })
         .map(|s| s.into_bytes())
         .map_err(|e| e.to_string())?;
     Ok((id, created))
@@ -441,7 +453,11 @@ mod tests {
         )
         .unwrap();
         for i in 1..=10i64 {
-            conn.execute("INSERT INTO users (username) VALUES (?1)", [format!("u{i}")]).unwrap();
+            conn.execute(
+                "INSERT INTO users (username) VALUES (?1)",
+                [format!("u{i}")],
+            )
+            .unwrap();
         }
         for i in 1..=50i64 {
             conn.execute(
@@ -503,7 +519,9 @@ mod tests {
         store.refresh_snapshot();
         let lc = reader_like_count(&store, id).unwrap();
         assert_eq!(lc, 1, "fresh like visible after commit+refresh");
-        let _ = std::fs::remove_dir_all(std::env::temp_dir().join(format!("handlers-{}", std::process::id())));
+        let _ = std::fs::remove_dir_all(
+            std::env::temp_dir().join(format!("handlers-{}", std::process::id())),
+        );
     }
 }
 

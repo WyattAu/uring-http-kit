@@ -14,19 +14,19 @@
 #![cfg_attr(not(feature = "reader"), no_std)]
 #![forbid(unsafe_op_in_unsafe_fn)]
 
-pub mod record;
 #[cfg(feature = "reader")]
 pub mod btree;
 #[cfg(feature = "reader")]
 pub mod mmap;
 #[cfg(feature = "reader")]
 pub mod page;
+pub mod record;
 pub mod scan;
 #[cfg(feature = "reader")]
 pub mod store;
+pub mod varint;
 #[cfg(feature = "reader")]
 pub mod wal;
-pub mod varint;
 
 /// Decode error: every failure is a bounded, total, allocation-free
 /// `Result` — never a panic. A truncated or malformed buffer is data,

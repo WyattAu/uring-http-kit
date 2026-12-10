@@ -10,9 +10,9 @@
 //!   index from frame 0
 //! - a shrunken WAL means a TRUNCATE checkpoint: re-open as well
 
+use crate::ReaderError;
 use crate::mmap::MappedFile;
 use crate::wal::{ScanResult, WalIndex};
-use crate::ReaderError;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug)]
@@ -81,7 +81,14 @@ impl Store {
             Err(e) => return Err(e),
         };
         let snapshot = wal.as_ref().map_or(0, |(_, idx)| idx.frame_count());
-        Ok(Self { db, db_path, wal, page_size, snapshot, db_pages })
+        Ok(Self {
+            db,
+            db_path,
+            wal,
+            page_size,
+            snapshot,
+            db_pages,
+        })
     }
 
     pub fn page_size(&self) -> usize {
@@ -97,7 +104,9 @@ impl Store {
     pub fn refresh(&mut self) -> Result<(), ReaderError> {
         self.db.remap_if_grown().map_err(io_err)?;
         if self.db.as_slice().len() % self.page_size != 0 {
-            return Err(ReaderError::Corrupt("db size not page-aligned after growth"));
+            return Err(ReaderError::Corrupt(
+                "db size not page-aligned after growth",
+            ));
         }
         self.db_pages = self.db.as_slice().len() / self.page_size;
 
@@ -136,7 +145,10 @@ impl Store {
                 let on_disk = map.metadata().map(|m| m.len() as usize).unwrap_or(0);
                 if on_disk < map.len() {
                     if std::env::var_os("REREAD_DEBUG").is_some() {
-                        eprintln!("refresh: REOPEN shrink on_disk={on_disk} map_len={}", map.len());
+                        eprintln!(
+                            "refresh: REOPEN shrink on_disk={on_disk} map_len={}",
+                            map.len()
+                        );
                     }
                     Action::Reopen
                 } else {
@@ -155,7 +167,13 @@ impl Store {
                             ScanResult::NoChange | ScanResult::Extended => Action::Scan,
                             res @ (ScanResult::Truncated | ScanResult::Invalid) => {
                                 if std::env::var_os("REREAD_DEBUG").is_some() {
-                                    eprintln!("refresh: REOPEN scan={}", match res { ScanResult::Truncated => "truncated", _ => "invalid" });
+                                    eprintln!(
+                                        "refresh: REOPEN scan={}",
+                                        match res {
+                                            ScanResult::Truncated => "truncated",
+                                            _ => "invalid",
+                                        }
+                                    );
                                 }
                                 Action::Reopen
                             }
@@ -169,20 +187,18 @@ impl Store {
             Action::Scan => {
                 self.snapshot = self.wal.as_ref().map_or(0, |(_, idx)| idx.frame_count());
             }
-            Action::Reopen => {
-                match WalIndex::open(&wp, self.page_size).map_err(io_err)? {
-                    Ok(Some(idx)) => {
-                        let map = MappedFile::open(&wp).map_err(io_err)?;
-                        self.snapshot = idx.frame_count();
-                        self.wal = Some((map, idx));
-                    }
-                    Ok(None) => {
-                        self.wal = None;
-                        self.snapshot = 0;
-                    }
-                    Err(e) => return Err(e),
+            Action::Reopen => match WalIndex::open(&wp, self.page_size).map_err(io_err)? {
+                Ok(Some(idx)) => {
+                    let map = MappedFile::open(&wp).map_err(io_err)?;
+                    self.snapshot = idx.frame_count();
+                    self.wal = Some((map, idx));
                 }
-            }
+                Ok(None) => {
+                    self.wal = None;
+                    self.snapshot = 0;
+                }
+                Err(e) => return Err(e),
+            },
         }
         Ok(())
     }

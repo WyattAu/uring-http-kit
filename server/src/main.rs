@@ -7,11 +7,11 @@
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 pub mod config;
-pub mod shim_reader;
 pub mod handlers;
 pub mod jwt;
-pub mod router;
 pub mod loop_;
+pub mod router;
+pub mod shim_reader;
 pub mod store;
 
 fn main() {
