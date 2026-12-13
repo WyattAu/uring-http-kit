@@ -31,7 +31,9 @@ impl MappedFile {
         let file = File::open(path)?;
         let mmap = unsafe { memmap2::Mmap::map(&file)? };
         // hugepages for the B-tree mapping: TLB-miss reduction on
-        // pointer-chasing page walks (best-effort — needs THP enabled)
+        // pointer-chasing page walks (best-effort, needs THP enabled and
+        // madvise, which is Unix-only: wasm targets skip it).
+        #[cfg(unix)]
         let _ = mmap.advise(memmap2::Advice::HugePage);
         Ok(Self { file, mmap })
     }
