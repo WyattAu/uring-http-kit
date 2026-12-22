@@ -130,6 +130,7 @@ impl Server {
             coop_taskrun: on("URING_COOP"),
             single_issuer: on("URING_ISSUER"),
             defer_taskrun: on("URING_DEFER"),
+            ..Default::default()
         };
         let engine = uring_kit::uring::UringEngine::new_with_flags(RING_ENTRIES, None, flags)
             .map_err(|e| format!("ring setup: {e}"))?;
@@ -188,9 +189,11 @@ impl Server {
                     self.admit(fd32 as RawFd);
                 }
                 // the engine re-arms the listener itself (drain path)
+                _ => {} // UDP ops belong to other consumers
             }
             Op::Read => {
-                let generation = cqe.token.generation();
+                let generation = u16::try_from(cqe.token.generation())
+                    .expect("generations stay below u16::MAX (next_generation is u16)");
                 let n = match cqe.result {
                     Ok(n) => n as usize,
                     Err(_) => {
@@ -223,7 +226,8 @@ impl Server {
                 self.consume(fd, generation);
             }
             Op::Write => {
-                let generation = cqe.token.generation();
+                let generation = u16::try_from(cqe.token.generation())
+                    .expect("generations stay below u16::MAX (next_generation is u16)");
                 let Ok(n) = cqe.result else {
                     self.close_conn(generation);
                     return;
@@ -404,11 +408,11 @@ impl Server {
 
     fn submit_read(&mut self, fd: RawFd, generation: u16) {
         // unregistered vectored read into the connection's own stable buffer
-        let iov = Box::new([libc::iovec {
-            iov_base: self.recv_ptr(fd),
-            iov_len: RECV_BUF_SIZE,
-        }]);
-        let token = Token::new(Op::Read, 0, generation, 0);
+        let iov = Box::new([uring_kit::engine_core::IoVec::new(
+            self.recv_ptr(fd).cast(),
+            RECV_BUF_SIZE,
+        )]);
+        let token = Token::new(Op::Read, 0, u32::from(generation), 0);
         if self.engine.read_vectored(token, fd, iov).is_err() {
             self.close_conn(generation);
         }
@@ -436,17 +440,17 @@ impl Server {
             return;
         };
         let iov = Box::new([
-            libc::iovec {
-                iov_base: unsafe { front.head.as_ptr().add(front.head_off) } as *mut libc::c_void,
-                iov_len: front.head.len() - front.head_off,
-            },
-            libc::iovec {
-                iov_base: unsafe { front.body.as_ptr().add(front.body_off) } as *mut libc::c_void,
-                iov_len: front.body.len() - front.body_off,
-            },
+            uring_kit::engine_core::IoVec::new(
+                unsafe { front.head.as_ptr().add(front.head_off) }.cast_mut(),
+                front.head.len() - front.head_off,
+            ),
+            uring_kit::engine_core::IoVec::new(
+                unsafe { front.body.as_ptr().add(front.body_off) }.cast_mut(),
+                front.body.len() - front.body_off,
+            ),
         ]);
         let _ = conn; // borrow ends here; iov points at outbox-owned memory
-        let token = Token::new(Op::Write, 0, generation, 0);
+        let token = Token::new(Op::Write, 0, u32::from(generation), 0);
         if self.engine.write_vectored(token, fd, iov).is_err() {
             self.close_conn(generation);
         }
@@ -489,7 +493,7 @@ impl Server {
         // graveyard until the close CQE lands; any in-flight kernel op on
         // this fd then completes into memory we still own, or fails EBADF
         // if close(2) executed first. Either way: no use-after-free.
-        let token = Token::new(Op::Close, 0, generation, 0);
+        let token = Token::new(Op::Close, 0, u32::from(generation), 0);
         self.graveyard.push((token, conn));
         let _ = self.engine.close(token, fd);
     }
@@ -767,7 +771,7 @@ impl Server {
             if let Some(c) = self.conns.remove(&fd) {
                 self.gen_conn.remove(&c.generation);
                 // DEFERRED FREE: keep the conn alive until the close CQE
-                let token = Token::new(Op::Close, 0, c.generation, 0);
+                let token = Token::new(Op::Close, 0, u32::from(c.generation), 0);
                 self.graveyard.push((token, c));
                 let _ = self.engine.close(token, fd);
             }
